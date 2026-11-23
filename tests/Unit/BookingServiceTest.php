@@ -23,6 +23,8 @@ class BookingServiceTest extends TestCase
 
     private Guest $omar;
 
+    private Guest $nora;
+
     private ReservationStore $store;
 
     private EmailSender $email;
@@ -35,6 +37,7 @@ class BookingServiceTest extends TestCase
         $this->r8 = new Room('R8', 'Deluxe');
         $this->maya = new Guest('Maya', 'maya@example.com');
         $this->omar = new Guest('Omar', 'omar@example.com');
+        $this->nora = new Guest('Nora', 'nora@example.com');
         $this->store = new ReservationStore;
         $this->email = new EmailSender;
         $this->service = new BookingService([$this->r7, $this->r8], $this->store, $this->email);
@@ -112,5 +115,23 @@ class BookingServiceTest extends TestCase
         $this->assertSame('2026-11-14', $found->stay->checkOut->format('Y-m-d'));
         $this->assertSame(ReservationStatus::Confirmed, $found->status());
         $this->assertNull($this->store->find('R999'));
+    }
+
+    public function test_nora_can_arrive_on_the_day_maya_leaves(): void
+    {
+        $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $result = $this->service->reserve($this->nora, $this->r7, $this->nov(14, 16));
+
+        $this->assertSame('Accepted R102', (string) $result);
+    }
+
+    public function test_one_confirmation_per_accepted_booking(): void
+    {
+        $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+        $this->service->reserve($this->omar, $this->r7, $this->nov(13, 15));
+        $this->service->reserve($this->nora, $this->r7, $this->nov(14, 16));
+
+        $this->assertSame(2, $this->email->sent());
     }
 }

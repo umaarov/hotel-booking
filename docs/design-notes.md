@@ -46,3 +46,22 @@ This is not fixed in version 1. A lock in the code would only help while the app
 - **Types.** `record` becomes `final readonly class`. `enum` becomes a PHP backed enum (`ReservationStatus`). A value comparison such as `Room == room` becomes `Room::equals()`, because PHP compares objects by identity with `===`. `DateOnly` becomes `DateTimeImmutable` created from `YYYY-MM-DD`, so it is at midnight.
 - **Entry point.** `Program.cs` becomes the Artisan command `php artisan hotel:demo` (add `--race` for the race). The classes live in `app/Hotel/`, one class per file. Splitting them into modules comes later.
 - **Names.** The diagrams use the course names (`HasOverlap`). The code uses PHP style (`hasOverlap`).
+
+# P04 design notes
+
+## Refactoring
+
+Refactoring changes how the code is organised (names, files, which class another class depends on) but not what the app does for the guest.
+
+Must stay the same:
+- The tests from Step 2: they all still pass after every small move.
+- The demo output: the same nine lines as in P03.
+- The race demo: it still prints "Double booking!". Refactoring does not fix bugs; the fix is a separate step.
+
+## What our code breaks
+
+- `BookingService` asks for exactly `ReservationStore`, a list in memory (D, dependency inversion). When the database arrives, `BookingService` would have to be edited only to change where the rows are kept.
+- `BookingService` asks for exactly `EmailSender` (D and O, open for extension). Adding SMS would mean editing `BookingService`.
+- There is no way to make the email fail in a test (D), so we cannot prove that a failed email keeps the booking.
+- Not a problem in PHP: the course says all classes sit in one file (S, one job per file). Here every class is already in its own file, because PHP autoloading needs that.
+- Left on purpose: the slow step inside `reserve()`. It exists only so the race can be shown, and it goes when the database arrives.

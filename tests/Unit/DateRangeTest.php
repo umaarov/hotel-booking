@@ -23,14 +23,12 @@ class DateRangeTest extends TestCase
 
     public function test_stays_that_share_a_night_overlap(): void
     {
-        // Maya 12-14 and Omar 13-15 both need the night of the 13th.
         $this->assertTrue($this->nov(12, 14)->overlaps($this->nov(13, 15)));
         $this->assertTrue($this->nov(13, 15)->overlaps($this->nov(12, 14)));
     }
 
     public function test_the_check_out_day_is_free(): void
     {
-        // Maya 12-14 and Nora 14-16 share no night.
         $this->assertFalse($this->nov(12, 14)->overlaps($this->nov(14, 16)));
         $this->assertFalse($this->nov(14, 16)->overlaps($this->nov(12, 14)));
     }
