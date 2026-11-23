@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Hotel;
+
+use Closure;
+
+final class BookingService
+{
+    public function __construct(
+        private readonly array $rooms,
+        private readonly ReservationStore $store,
+        private readonly EmailSender $email,
+        private readonly ?Closure $slowStep = null,
+    ) {}
+
+    public function findFreeRooms(DateRange $stay): array
+    {
+        return array_values(array_filter(
+            $this->rooms,
+            fn (Room $room): bool => ! $this->store->hasOverlap($room, $stay),
+        ));
+    }
+
+    public function reserve(Guest $guest, Room $room, DateRange $stay): BookingResult
+    {
+        if (! $stay->isValid()) {
+            return new BookingResult('InvalidDates');
+        }
+        if ($this->store->hasOverlap($room, $stay)) {
+            return new BookingResult('Unavailable');
+        }
+
+        if ($this->slowStep !== null) {
+            ($this->slowStep)();
+        }
+
+        $reservation = new Reservation('R'.(101 + $this->store->count()), $guest, $room, $stay);
+        $this->store->save($reservation);
+        $this->email->sendConfirmation($reservation);
+
+        return new BookingResult('Accepted', $reservation->id);
+    }
+
+    public function cancel(string $reservationId): bool
+    {
+        return $this->store->find($reservationId)?->cancel() ?? false;
+    }
+}

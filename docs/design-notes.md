@@ -25,3 +25,24 @@ Each trace follows the activity diagram "Activity - book". Maya already has R7 f
 - Omar, R7, 13–15 November. First diamond (check-out after check-in?): yes. Second diamond (a Confirmed booking shares a night?): yes, the night of the 13th. The request ends at Unavailable and nothing is saved.
 - Nora, R7, 14–16 November. First diamond: yes. Second diamond: no, because Maya's check-out day (the 14th) is not a night she sleeps there. The reservation is saved as Confirmed, the email is sent, and the answer is Accepted with the next id (R102).
 - Omar, R8, 15–15 November. First diamond: no, because check-out is the same day as check-in. The request ends at InvalidDates and nothing is saved. The second diamond is never reached.
+
+## Prediction
+
+Written before the first run. Nora asks for R7 on 14–16 November, and Maya already has R7 for 12–14. Nora's check-in (the 14th) is not before Maya's check-out (the 14th), so the two stays share no night. Expected line: `Nora books R7 14-16 Nov: Accepted R102`. The store already holds one reservation, so the id is R101 + 1.
+
+## The race
+
+Prediction, written before the first run: when Maya and Omar book R7 for 12–14 November at the same moment, R7 will end with 2 Confirmed reservations. Both requests check before either one saves, so both checks see an empty store.
+
+Result: `php artisan hotel:demo --race` printed `Maya: Accepted R101`, `Omar: Accepted R102` and `Confirmed reservations for R7 on 12-14 Nov: 2`. The prediction was right. In `BookingService::reserve()`, `hasOverlap()` (the check) and `save()` (the act) are two separate calls, and a second request can run between them. Both requests acted on an answer that was already out of date, so requirement R3 is broken. Every single-request example passes, so a test that sends one request at a time can never find this bug.
+
+This is not fixed in version 1. A lock in the code would only help while the app is one process. The fix belongs in the database, in a later practice.
+
+## Where PHP differs from the course language
+
+- **Threads.** The course demo starts two threads. PHP has none, so the race demo uses two Fibers. A Fiber can pause inside a method and be resumed later. Each request pauses in the slow step, between its check and its save, so the other request runs in that gap. This reproduces the order of events inside one process. It is not a real race. A real one needs two separate processes, and that is the case under php-fpm.
+- **Memory under php-fpm.** Each web request runs in its own process with its own memory. An in-memory `ReservationStore` would forget every booking when the request ends. Version 1 only runs from the command line. From the HTTP API on, the store has to be a database.
+- **Slow step.** The course sleeps for 500 ms between check and save. Here `BookingService` takes an optional callable that runs at that point. It is null normally.
+- **Types.** `record` becomes `final readonly class`. `enum` becomes a PHP backed enum (`ReservationStatus`). A value comparison such as `Room == room` becomes `Room::equals()`, because PHP compares objects by identity with `===`. `DateOnly` becomes `DateTimeImmutable` created from `YYYY-MM-DD`, so it is at midnight.
+- **Entry point.** `Program.cs` becomes the Artisan command `php artisan hotel:demo` (add `--race` for the race). The classes live in `app/Hotel/`, one class per file. Splitting them into modules comes later.
+- **Names.** The diagrams use the course names (`HasOverlap`). The code uses PHP style (`hasOverlap`).

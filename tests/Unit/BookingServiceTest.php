@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use App\Hotel\BookingService;
+use App\Hotel\DateRange;
+use App\Hotel\EmailSender;
+use App\Hotel\Guest;
+use App\Hotel\ReservationStatus;
+use App\Hotel\ReservationStore;
+use App\Hotel\Room;
+use PHPUnit\Framework\TestCase;
+
+class BookingServiceTest extends TestCase
+{
+    private Room $r7;
+
+    private Room $r8;
+
+    private Guest $maya;
+
+    private Guest $omar;
+
+    private ReservationStore $store;
+
+    private EmailSender $email;
+
+    private BookingService $service;
+
+    protected function setUp(): void
+    {
+        $this->r7 = new Room('R7', 'Standard');
+        $this->r8 = new Room('R8', 'Deluxe');
+        $this->maya = new Guest('Maya', 'maya@example.com');
+        $this->omar = new Guest('Omar', 'omar@example.com');
+        $this->store = new ReservationStore;
+        $this->email = new EmailSender;
+        $this->service = new BookingService([$this->r7, $this->r8], $this->store, $this->email);
+    }
+
+    private function nov(int $checkIn, int $checkOut): DateRange
+    {
+        return DateRange::between(sprintf('2026-11-%02d', $checkIn), sprintf('2026-11-%02d', $checkOut));
+    }
+
+    public function test_an_empty_hotel_has_both_rooms_free(): void
+    {
+        $free = $this->service->findFreeRooms($this->nov(12, 14));
+
+        $this->assertSame(['R7', 'R8'], array_map(fn (Room $r): string => $r->number, $free));
+    }
+
+    public function test_a_free_room_can_be_booked(): void
+    {
+        $result = $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $this->assertSame('Accepted R101', (string) $result);
+        $this->assertSame(1, $this->email->sent());
+    }
+
+    public function test_an_overlapping_booking_is_unavailable_and_saves_nothing(): void
+    {
+        $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $result = $this->service->reserve($this->omar, $this->r7, $this->nov(13, 15));
+
+        $this->assertSame('Unavailable', (string) $result);
+        $this->assertSame(1, $this->store->count());
+        $this->assertSame(1, $this->email->sent());
+    }
+
+    public function test_invalid_dates_are_refused_and_save_nothing(): void
+    {
+        $result = $this->service->reserve($this->omar, $this->r8, $this->nov(15, 15));
+
+        $this->assertSame('InvalidDates', (string) $result);
+        $this->assertSame(0, $this->store->count());
+    }
+
+    public function test_r8_examples_from_the_requirements(): void
+    {
+        $this->service->reserve($this->maya, $this->r8, $this->nov(20, 22));
+
+        $this->assertSame('Accepted R102', (string) $this->service->reserve($this->omar, $this->r8, $this->nov(22, 24)));
+        $this->assertSame('Unavailable', (string) $this->service->reserve($this->omar, $this->r8, $this->nov(21, 23)));
+    }
+
+    public function test_a_cancelled_booking_is_kept_and_no_longer_blocks_the_room(): void
+    {
+        $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $this->assertTrue($this->service->cancel('R101'));
+
+        $this->assertSame(ReservationStatus::Cancelled, $this->store->find('R101')->status());
+        $this->assertCount(2, $this->service->findFreeRooms($this->nov(12, 14)));
+        $this->assertFalse($this->service->cancel('R101'), 'a second cancel changes nothing');
+        $this->assertFalse($this->service->cancel('R999'), 'an unknown id cannot be cancelled');
+    }
+
+    public function test_a_booking_can_be_looked_up_by_its_id(): void
+    {
+        $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $found = $this->store->find('R101');
+
+        $this->assertNotNull($found);
+        $this->assertSame('Maya', $found->guest->name);
+        $this->assertSame('R7', $found->room->number);
+        $this->assertSame('2026-11-12', $found->stay->checkIn->format('Y-m-d'));
+        $this->assertSame('2026-11-14', $found->stay->checkOut->format('Y-m-d'));
+        $this->assertSame(ReservationStatus::Confirmed, $found->status());
+        $this->assertNull($this->store->find('R999'));
+    }
+}
