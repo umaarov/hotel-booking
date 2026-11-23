@@ -6,10 +6,10 @@ namespace Tests\Unit;
 
 use App\Hotel\BookingService;
 use App\Hotel\DateRange;
-use App\Hotel\EmailSender;
+use App\Hotel\EmailNotificationSender;
 use App\Hotel\Guest;
+use App\Hotel\InMemoryReservationStore;
 use App\Hotel\ReservationStatus;
-use App\Hotel\ReservationStore;
 use App\Hotel\Room;
 use PHPUnit\Framework\TestCase;
 
@@ -25,9 +25,9 @@ class BookingServiceTest extends TestCase
 
     private Guest $nora;
 
-    private ReservationStore $store;
+    private InMemoryReservationStore $store;
 
-    private EmailSender $email;
+    private EmailNotificationSender $email;
 
     private BookingService $service;
 
@@ -38,8 +38,8 @@ class BookingServiceTest extends TestCase
         $this->maya = new Guest('Maya', 'maya@example.com');
         $this->omar = new Guest('Omar', 'omar@example.com');
         $this->nora = new Guest('Nora', 'nora@example.com');
-        $this->store = new ReservationStore;
-        $this->email = new EmailSender;
+        $this->store = new InMemoryReservationStore;
+        $this->email = new EmailNotificationSender;
         $this->service = new BookingService([$this->r7, $this->r8], $this->store, $this->email);
     }
 

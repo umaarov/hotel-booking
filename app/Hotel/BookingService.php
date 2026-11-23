@@ -11,7 +11,7 @@ final class BookingService
     public function __construct(
         private readonly array $rooms,
         private readonly ReservationStore $store,
-        private readonly EmailSender $email,
+        private readonly NotificationSender $notifications,
         private readonly ?Closure $slowStep = null,
     ) {}
 
@@ -38,7 +38,7 @@ final class BookingService
 
         $reservation = new Reservation('R'.(101 + $this->store->count()), $guest, $room, $stay);
         $this->store->save($reservation);
-        $this->email->sendConfirmation($reservation);
+        $this->notifications->sendConfirmation($reservation);
 
         return new BookingResult('Accepted', $reservation->id);
     }

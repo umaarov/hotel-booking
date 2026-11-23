@@ -4,52 +4,15 @@ declare(strict_types=1);
 
 namespace App\Hotel;
 
-final class ReservationStore
+interface ReservationStore
 {
-    private array $rows = [];
+    public function count(): int;
 
-    public function count(): int
-    {
-        return count($this->rows);
-    }
+    public function hasOverlap(Room $room, DateRange $stay): bool;
 
-    public function hasOverlap(Room $room, DateRange $stay): bool
-    {
-        foreach ($this->rows as $row) {
-            if ($row->blocks($room, $stay)) {
-                return true;
-            }
-        }
+    public function save(Reservation $reservation): void;
 
-        return false;
-    }
+    public function find(string $id): ?Reservation;
 
-    public function save(Reservation $reservation): void
-    {
-        $this->rows[] = $reservation;
-    }
-
-    public function find(string $id): ?Reservation
-    {
-        foreach ($this->rows as $row) {
-            if ($row->id === $id) {
-                return $row;
-            }
-        }
-
-        return null;
-    }
-
-    public function countConfirmed(Room $room, DateRange $stay): int
-    {
-        $confirmed = 0;
-
-        foreach ($this->rows as $row) {
-            if ($row->blocks($room, $stay)) {
-                $confirmed++;
-            }
-        }
-
-        return $confirmed;
-    }
+    public function countConfirmed(Room $room, DateRange $stay): int;
 }

@@ -7,9 +7,9 @@ namespace App\Console\Commands;
 use App\Hotel\BookingResult;
 use App\Hotel\BookingService;
 use App\Hotel\DateRange;
-use App\Hotel\EmailSender;
+use App\Hotel\EmailNotificationSender;
 use App\Hotel\Guest;
-use App\Hotel\ReservationStore;
+use App\Hotel\InMemoryReservationStore;
 use App\Hotel\Room;
 use Fiber;
 use Illuminate\Console\Attributes\Description;
@@ -45,8 +45,8 @@ class HotelDemo extends Command
 
     private function runDemo(): void
     {
-        $store = new ReservationStore;
-        $email = new EmailSender;
+        $store = new InMemoryReservationStore;
+        $email = new EmailNotificationSender;
         $service = new BookingService([$this->r7, $this->r8], $store, $email);
 
         $this->line('Free rooms 12-14 Nov: '.$this->names($service->findFreeRooms($this->nov(12, 14))));
@@ -62,11 +62,11 @@ class HotelDemo extends Command
 
     private function runRace(): void
     {
-        $store = new ReservationStore;
+        $store = new InMemoryReservationStore;
         $service = new BookingService(
             [$this->r7, $this->r8],
             $store,
-            new EmailSender,
+            new EmailNotificationSender,
             fn () => Fiber::suspend(),
         );
         $stay = $this->nov(12, 14);
@@ -76,10 +76,10 @@ class HotelDemo extends Command
         $mayaRequest = new Fiber(fn (): BookingResult => $service->reserve($this->maya, $this->r7, $stay));
         $omarRequest = new Fiber(fn (): BookingResult => $service->reserve($this->omar, $this->r7, $stay));
 
-        $mayaRequest->start();  // Maya checks R7 (free), then waits in the slow step.
-        $omarRequest->start();  // Omar clicks a moment later. Maya has not saved, so R7 still looks free.
-        $mayaRequest->resume(); // Maya saves.
-        $omarRequest->resume(); // Omar saves. He never checks again.
+        $mayaRequest->start();
+        $omarRequest->start();
+        $mayaRequest->resume();
+        $omarRequest->resume();
 
         $this->line('Maya: '.$mayaRequest->getReturn());
         $this->line('Omar: '.$omarRequest->getReturn());

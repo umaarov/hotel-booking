@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace App\Hotel;
 
-// Simulated
-final class EmailSender
+final class EmailNotificationSender implements NotificationSender
 {
     private int $sent = 0;
 

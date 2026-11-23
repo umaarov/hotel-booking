@@ -65,3 +65,16 @@ Must stay the same:
 - There is no way to make the email fail in a test (D), so we cannot prove that a failed email keeps the booking.
 - Not a problem in PHP: the course says all classes sit in one file (S, one job per file). Here every class is already in its own file, because PHP autoloading needs that.
 - Left on purpose: the slow step inside `reserve()`. It exists only so the race can be shown, and it goes when the database arrives.
+
+## How the refactoring looks in PHP
+
+- `EmailSender` became `EmailNotificationSender`, and `ReservationStore` became `InMemoryReservationStore`. The names `ReservationStore` and `NotificationSender` now belong to two interfaces.
+- `BookingService` asks for the two interfaces, so its constructor no longer names a concrete class. The slow-step hook was not touched.
+- PHP interfaces have no `I` prefix here. The `HotelDemo` command is the only place that chooses the real classes and passes them in. Wiring through Laravel's service container comes later, together with the database store.
+- The moves were made one at a time, with the tests run after each. The first rename move turned the tests red once, because a mechanical rename had not been applied to two files. It was fixed in that same move, and the tests went green before the next move started.
+
+## Proof
+
+- Tests: 16 passed, 0 failed (`php artisan test`). They include the six tests of this lesson, and they passed before and after the refactoring.
+- Demo: the same nine lines as before. The output was compared with a copy saved before the first move, and there was no difference.
+- Race: still double-booked (`Confirmed reservations for R7 on 12-14 Nov: 2`, then `Double booking!`). Compared with the copy saved before the first move, there was no difference.
