@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Hotel;
 
 use Closure;
+use Throwable;
 
 final class BookingService
 {
@@ -38,7 +39,12 @@ final class BookingService
 
         $reservation = new Reservation('R'.(101 + $this->store->count()), $guest, $room, $stay);
         $this->store->save($reservation);
-        $this->notifications->sendConfirmation($reservation);
+
+        try {
+            $this->notifications->sendConfirmation($reservation);
+        } catch (Throwable) {
+            return new BookingResult('Accepted', $reservation->id, notificationFailed: true);
+        }
 
         return new BookingResult('Accepted', $reservation->id);
     }

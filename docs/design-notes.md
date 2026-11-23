@@ -78,3 +78,11 @@ Must stay the same:
 - Tests: 16 passed, 0 failed (`php artisan test`). They include the six tests of this lesson, and they passed before and after the refactoring.
 - Demo: the same nine lines as before. The output was compared with a copy saved before the first move, and there was no difference.
 - Race: still double-booked (`Confirmed reservations for R7 on 12-14 Nov: 2`, then `Double booking!`). Compared with the copy saved before the first move, there was no difference.
+
+## What the interfaces made easy
+
+- **A fake sender in the tests.** `FakeNotificationSender` (in `tests/Fakes`) writes down the ids it would confirm, or throws on purpose. The confirmation tests now check the exact ids, `R101` and `R102`, and not only a count.
+- **Rule R6, a failed message must not lose a booking.** This is new behaviour, so it is not a refactoring. The test was written first and failed with "The mail server is down.", because the error escaped from `reserve()`. After the fix, `reserve()` saves first, then tries to send. If sending fails, it still answers Accepted, and `BookingResult::notificationFailed` is true. The booking is not undone and not hidden. The result does not retry or resend; that is for a later practice.
+- **SMS without touching `BookingService`.** `SmsNotificationSender` is one new class and one test. A checksum of `BookingService.php` taken before this step and after it was identical, so the file was not edited (O in SOLID).
+- **Tests at the end of step 7:** 18 passed. The lesson counts 8: its six, R6 and SMS. We have 18 because the P03 tests stay.
+- **Demo and race after step 7:** still identical to the output saved before the refactoring.

@@ -6,12 +6,13 @@ namespace Tests\Unit;
 
 use App\Hotel\BookingService;
 use App\Hotel\DateRange;
-use App\Hotel\EmailNotificationSender;
 use App\Hotel\Guest;
 use App\Hotel\InMemoryReservationStore;
 use App\Hotel\ReservationStatus;
 use App\Hotel\Room;
+use App\Hotel\SmsNotificationSender;
 use PHPUnit\Framework\TestCase;
+use Tests\Fakes\FakeNotificationSender;
 
 class BookingServiceTest extends TestCase
 {
@@ -27,7 +28,7 @@ class BookingServiceTest extends TestCase
 
     private InMemoryReservationStore $store;
 
-    private EmailNotificationSender $email;
+    private FakeNotificationSender $sender;
 
     private BookingService $service;
 
@@ -39,8 +40,8 @@ class BookingServiceTest extends TestCase
         $this->omar = new Guest('Omar', 'omar@example.com');
         $this->nora = new Guest('Nora', 'nora@example.com');
         $this->store = new InMemoryReservationStore;
-        $this->email = new EmailNotificationSender;
-        $this->service = new BookingService([$this->r7, $this->r8], $this->store, $this->email);
+        $this->sender = new FakeNotificationSender;
+        $this->service = new BookingService([$this->r7, $this->r8], $this->store, $this->sender);
     }
 
     private function nov(int $checkIn, int $checkOut): DateRange
@@ -60,7 +61,7 @@ class BookingServiceTest extends TestCase
         $result = $this->service->reserve($this->maya, $this->r7, $this->nov(12, 14));
 
         $this->assertSame('Accepted R101', (string) $result);
-        $this->assertSame(1, $this->email->sent());
+        $this->assertSame(['R101'], $this->sender->sent);
     }
 
     public function test_an_overlapping_booking_is_unavailable_and_saves_nothing(): void
@@ -71,7 +72,7 @@ class BookingServiceTest extends TestCase
 
         $this->assertSame('Unavailable', (string) $result);
         $this->assertSame(1, $this->store->count());
-        $this->assertSame(1, $this->email->sent());
+        $this->assertSame(['R101'], $this->sender->sent);
     }
 
     public function test_invalid_dates_are_refused_and_save_nothing(): void
@@ -132,6 +133,28 @@ class BookingServiceTest extends TestCase
         $this->service->reserve($this->omar, $this->r7, $this->nov(13, 15));
         $this->service->reserve($this->nora, $this->r7, $this->nov(14, 16));
 
-        $this->assertSame(2, $this->email->sent());
+        $this->assertSame(['R101', 'R102'], $this->sender->sent);
+    }
+
+    public function test_a_failed_confirmation_keeps_the_booking(): void
+    {
+        $store = new InMemoryReservationStore;
+        $service = new BookingService([$this->r7, $this->r8], $store, new FakeNotificationSender(fail: true));
+
+        $result = $service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $this->assertSame('Accepted R101', (string) $result);
+        $this->assertTrue($result->notificationFailed);
+        $this->assertSame(1, $store->count());
+    }
+
+    public function test_sms_confirmations_need_no_change_to_booking_service(): void
+    {
+        $sms = new SmsNotificationSender;
+        $service = new BookingService([$this->r7, $this->r8], new InMemoryReservationStore, $sms);
+
+        $service->reserve($this->maya, $this->r7, $this->nov(12, 14));
+
+        $this->assertSame(1, $sms->sent());
     }
 }

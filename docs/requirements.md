@@ -35,3 +35,8 @@ Proof: `Maya cancels R101: True`, then `Free rooms 12-14 Nov: R7, R8`
 A booking can be looked up by its id.
 Check: R101 → Maya, R7, 12–14 November, Confirmed.
 Proof: the demo prints no line for this requirement, so the proof is the test `test_a_booking_can_be_looked_up_by_its_id` in `tests/Unit/BookingServiceTest.php`.
+
+## R6 · Failed message
+When the confirmation message cannot be sent, the booking stays saved and the answer is still Accepted. The answer also says that the message failed, so the hotel can send it again.
+Check: Maya books R7 for 12–14 November while the sender is down → Accepted R101, the booking is saved, and the result reports the failed message.
+Proof: the test `test_a_failed_confirmation_keeps_the_booking` in `tests/Unit/BookingServiceTest.php`.
