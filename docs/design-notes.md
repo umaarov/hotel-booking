@@ -115,3 +115,26 @@ Order of the moves: Rooms and Notifications first, because they depend on nothin
 - **Money.** The course uses a decimal type for the deposit amount. PHP has no built-in decimal type and floats round badly, so the amount is an integer number of cents.
 - **Confirmation.** Notifications has its own message with five fields. `BookingService` builds it, so Notifications no longer depends on Reservations.
 - **Empty folders.** Git does not keep empty folders, so each module folder appeared with its first file.
+
+## Architecture rules
+
+1. Reservations uses only the public contracts of other modules.
+2. Rooms does not depend on any other module.
+3. Payments and Notifications do not depend on Reservations.
+4. Only a module itself and the wiring use its internal code.
+
+Rules 1 to 3 come from this lesson. Rule 4 is ours: rules 1 to 3 would not notice Payments using the internal code of Rooms.
+
+The checks are in `tests/Unit/ArchitectureTest.php` and run with `php artisan test`. The Java version uses the ArchUnit library, which reads compiled classes. Here a small test parses the PHP files with `nikic/php-parser` (it was already installed with PHPUnit and is now listed in `require-dev`). It turns every class name into its full name, so imports, grouped imports and full names written inside the code are all seen. A class name hidden in a string, such as `'App\Modules\...'`, is not seen.
+
+## Broken on purpose
+
+`BookingService` was changed to create `EmailNotificationSender` itself. Rules 1 and 4 failed, and both messages named `app/Modules/Reservations/BookingService.php` and the email sender class. The booking tests stayed green: 20 passed, 2 failed. After the change was removed the file was identical to the committed one, and all tests passed.
+
+## After
+
+- Tests: 22 passed, 49 assertions (the 18 from "Before" and 4 border checks).
+- Demo: the same nine lines as before.
+- Race: still double-books, with the same lines as before. Moving code does not fix it.
+
+The decision is recorded in `adr-001-modular-monolith.md`, and the dependencies are drawn on the page "Modules" in `diagrams.drawio`.
