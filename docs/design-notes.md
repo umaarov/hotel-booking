@@ -44,7 +44,7 @@ This is not fixed in version 1. A lock in the code would only help while the app
 - **Memory under php-fpm.** Each web request runs in its own process with its own memory. An in-memory `ReservationStore` would forget every booking when the request ends. Version 1 only runs from the command line. From the HTTP API on, the store has to be a database.
 - **Slow step.** The course sleeps for 500 ms between check and save. Here `BookingService` takes an optional callable that runs at that point. It is null normally.
 - **Types.** `record` becomes `final readonly class`. `enum` becomes a PHP backed enum (`ReservationStatus`). A value comparison such as `Room == room` becomes `Room::equals()`, because PHP compares objects by identity with `===`. `DateOnly` becomes `DateTimeImmutable` created from `YYYY-MM-DD`, so it is at midnight.
-- **Entry point.** `Program.cs` becomes the Artisan command `php artisan hotel:demo` (add `--race` for the race). The classes live in `app/Hotel/`, one class per file. Splitting them into modules comes later.
+- **Entry point.** `Program.cs` becomes the Artisan command `php artisan hotel:demo` (add `--race` for the race). In the first version the classes lived in `app/Hotel/`, one class per file. They moved into modules later (see the P06 notes below).
 - **Names.** The diagrams use the course names (`HasOverlap`). The code uses PHP style (`hasOverlap`).
 
 # P04 design notes
@@ -86,3 +86,32 @@ Must stay the same:
 - **SMS without touching `BookingService`.** `SmsNotificationSender` is one new class and one test. A checksum of `BookingService.php` taken before this step and after it was identical, so the file was not edited (O in SOLID).
 - **Tests at the end of step 7:** 18 passed. The lesson counts 8: its six, R6 and SMS. We have 18 because the P03 tests stay.
 - **Demo and race after step 7:** still identical to the output saved before the refactoring.
+
+# P06 design notes
+
+## Before
+
+- Tests: 18 passed, 41 assertions (`php artisan test`).
+- Demo: the same nine lines as after P04.
+- Race: still double-books (`Confirmed reservations for R7 on 12-14 Nov: 2`, then `Double booking!`).
+
+## Modules
+
+| Module | Public contract (others may use) | Internal code (only the module, the wiring and the tests) |
+|---|---|---|
+| Rooms | `Room`, `RoomCatalog` | `InMemoryRoomCatalog` |
+| Reservations | `BookingService`, `BookingResult`, `Reservation`, `DateRange`, `Guest`, `ReservationStatus`, `ReservationStore` | `InMemoryReservationStore` |
+| Payments | `PaymentStatus`, `PaymentService` | `SimulatedPaymentService` |
+| Notifications | `Confirmation`, `NotificationSender` | `EmailNotificationSender`, `SmsNotificationSender` |
+
+Each module is a folder in `app/Modules/`. Its internal code is in the folder `Internal/`. `HotelDemo` is the wiring: the only application file that names internal classes. The tests may name them too.
+
+Order of the moves: Rooms and Notifications first, because they depend on nothing. Then Reservations, which uses both. Payments is new, and nothing calls it yet.
+
+## How the modules look in PHP
+
+- **No "internal" keyword.** Java has packages and C# has `internal`. In PHP every class can be used from anywhere, so the folder name `Internal` is only a sign. A test has to keep the border.
+- **Namespaces.** Composer finds `app/Modules/Rooms/Room.php` as `App\Modules\Rooms\Room`, so no autoload setting had to change.
+- **Money.** The course uses a decimal type for the deposit amount. PHP has no built-in decimal type and floats round badly, so the amount is an integer number of cents.
+- **Confirmation.** Notifications has its own message with five fields. `BookingService` builds it, so Notifications no longer depends on Reservations.
+- **Empty folders.** Git does not keep empty folders, so each module folder appeared with its first file.

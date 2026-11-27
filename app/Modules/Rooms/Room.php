@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Hotel;
+namespace App\Modules\Rooms;
 
 final readonly class Room
 {

@@ -145,7 +145,7 @@ Reservations does not wait for an answer. A failed message never changes R101 (r
 
 Never crosses: the list of reservations. Notifications never reads it.
 
-Today the code still passes the whole `Reservation` to the sender. A small message with only these five fields replaces it when the contexts become modules.
+In the code this is the class `Confirmation` in the Notifications module. It has exactly these five fields, so Notifications never needs `Reservation`.
 
 ### Reservations → Rooms: which rooms exist? (question)
 

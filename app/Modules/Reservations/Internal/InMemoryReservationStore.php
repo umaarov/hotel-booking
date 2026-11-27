@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
-namespace App\Hotel;
+namespace App\Modules\Reservations\Internal;
+
+use App\Modules\Reservations\DateRange;
+use App\Modules\Reservations\Reservation;
+use App\Modules\Reservations\ReservationStore;
+use App\Modules\Rooms\Room;
 
 final class InMemoryReservationStore implements ReservationStore
 {

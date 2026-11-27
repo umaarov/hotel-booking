@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Hotel\BookingService;
-use App\Hotel\DateRange;
-use App\Hotel\Guest;
-use App\Hotel\InMemoryReservationStore;
-use App\Hotel\ReservationStatus;
-use App\Hotel\Room;
-use App\Hotel\SmsNotificationSender;
+use App\Modules\Notifications\Internal\SmsNotificationSender;
+use App\Modules\Reservations\BookingService;
+use App\Modules\Reservations\DateRange;
+use App\Modules\Reservations\Guest;
+use App\Modules\Reservations\Internal\InMemoryReservationStore;
+use App\Modules\Reservations\ReservationStatus;
+use App\Modules\Rooms\Room;
 use PHPUnit\Framework\TestCase;
 use Tests\Fakes\FakeNotificationSender;
 

@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\Hotel;
+namespace App\Modules\Notifications\Internal;
+
+use App\Modules\Notifications\Confirmation;
+use App\Modules\Notifications\NotificationSender;
 
 final class EmailNotificationSender implements NotificationSender
 {
@@ -13,7 +16,7 @@ final class EmailNotificationSender implements NotificationSender
         return $this->sent;
     }
 
-    public function sendConfirmation(Reservation $reservation): void
+    public function sendConfirmation(Confirmation $confirmation): void
     {
         $this->sent++;
     }

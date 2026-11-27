@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\Hotel;
+namespace App\Modules\Reservations;
 
+use App\Modules\Notifications\Confirmation;
+use App\Modules\Notifications\NotificationSender;
+use App\Modules\Rooms\Room;
 use Closure;
 use Throwable;
 
@@ -41,7 +44,13 @@ final class BookingService
         $this->store->save($reservation);
 
         try {
-            $this->notifications->sendConfirmation($reservation);
+            $this->notifications->sendConfirmation(new Confirmation(
+                $reservation->id,
+                $guest->email,
+                $room->number,
+                $stay->checkIn,
+                $stay->checkOut,
+            ));
         } catch (Throwable) {
             return new BookingResult('Accepted', $reservation->id, notificationFailed: true);
         }

@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Hotel\BookingResult;
-use App\Hotel\BookingService;
-use App\Hotel\DateRange;
-use App\Hotel\EmailNotificationSender;
-use App\Hotel\Guest;
-use App\Hotel\InMemoryReservationStore;
-use App\Hotel\Room;
+use App\Modules\Notifications\Internal\EmailNotificationSender;
+use App\Modules\Reservations\BookingResult;
+use App\Modules\Reservations\BookingService;
+use App\Modules\Reservations\DateRange;
+use App\Modules\Reservations\Guest;
+use App\Modules\Reservations\Internal\InMemoryReservationStore;
+use App\Modules\Rooms\Internal\InMemoryRoomCatalog;
+use App\Modules\Rooms\Room;
+use App\Modules\Rooms\RoomCatalog;
 use Fiber;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -24,6 +26,8 @@ class HotelDemo extends Command
 
     private Room $r8;
 
+    private RoomCatalog $catalog;
+
     private Guest $maya;
 
     private Guest $omar;
@@ -34,6 +38,7 @@ class HotelDemo extends Command
     {
         $this->r7 = new Room('R7', 'Standard');
         $this->r8 = new Room('R8', 'Deluxe');
+        $this->catalog = new InMemoryRoomCatalog([$this->r7, $this->r8]);
         $this->maya = new Guest('Maya', 'maya@example.com');
         $this->omar = new Guest('Omar', 'omar@example.com');
         $this->nora = new Guest('Nora', 'nora@example.com');
@@ -47,7 +52,7 @@ class HotelDemo extends Command
     {
         $store = new InMemoryReservationStore;
         $email = new EmailNotificationSender;
-        $service = new BookingService([$this->r7, $this->r8], $store, $email);
+        $service = new BookingService($this->catalog->all(), $store, $email);
 
         $this->line('Free rooms 12-14 Nov: '.$this->names($service->findFreeRooms($this->nov(12, 14))));
         $this->line('Maya books R7 12-14 Nov: '.$service->reserve($this->maya, $this->r7, $this->nov(12, 14)));
@@ -64,7 +69,7 @@ class HotelDemo extends Command
     {
         $store = new InMemoryReservationStore;
         $service = new BookingService(
-            [$this->r7, $this->r8],
+            $this->catalog->all(),
             $store,
             new EmailNotificationSender,
             fn () => Fiber::suspend(),
