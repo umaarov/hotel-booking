@@ -138,3 +138,24 @@ The checks are in `tests/Unit/ArchitectureTest.php` and run with `php artisan te
 - Race: still double-books, with the same lines as before. Moving code does not fix it.
 
 The decision is recorded in `adr-001-modular-monolith.md`, and the dependencies are drawn on the page "Modules" in `diagrams.drawio`.
+
+# P07 design notes
+
+## Capacity
+
+The estimate is in `capacity.md`. At the peak, 3.33 searches a second cause 133 database queries a second, almost all of them from searches. This is why the free-room search is the first thing to measure and to cache.
+
+## Database
+
+- Two tables, one for each module: `rooms` belongs to Rooms and `reservations` belongs to Reservations. There is no foreign key between them, because each module keeps its own data.
+- The database keeps three rules by itself: `id` is the primary key, so a second `R101` is refused; `status` can only be `Confirmed` or `Cancelled`; and `check_out` must be after `check_in`. The rule that two confirmed stays cannot share a night is still checked only by `BookingService`. It moves into the database when the double booking is fixed.
+- `db/init.sql` runs only when the database is created for the first time. `docker compose down` keeps the data in the volume `hotel-data`. `docker compose down -v` deletes it, and the next start is an empty database again.
+- From PostgreSQL 18 the image keeps its data under `/var/lib/postgresql`, so the volume is mounted there.
+- The port on the laptop comes from `DB_PORT` in `.env` (default 5432). Docker Compose reads the same `.env` file as Laravel, so one setting changes both. The user, password and database are all `hotel`. That is only for a laptop.
+- These files carry no comments, as the project rule says, so the explanations are here.
+
+## API decisions
+
+1. **Order of the free rooms.** Room numbers are text, so rooms come in text order: `R10` is before `R7`. The `after` value is compared as text too, so a client knows what the next page is.
+2. **What a client compares.** A client compares the `title` of an error, such as `Unavailable`. The `detail` sentence is for people and may change.
+3. **Room types.** The type is data from the `rooms` table, such as `Standard` or `Deluxe`. It is not a fixed list in the API, so a new type needs no change to the contract.
