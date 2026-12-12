@@ -23,6 +23,10 @@ class ApiTest extends TestCase
 {
     private const SEARCH = '/rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14';
 
+    private const BOTH_FREE = '{"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}';
+
+    private const ONLY_R8 = '{"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R8","type":"Deluxe"}],"next":null}';
+
     private const MAYA = [
         'guestName' => 'Maya',
         'guestEmail' => 'maya@example.com',
@@ -127,6 +131,30 @@ class ApiTest extends TestCase
         $this->postJson('/reservations', ['guestName' => 'Maya'])
             ->assertStatus(400)
             ->assertJsonPath('title', 'InvalidRequest');
+    }
+
+    public function test_the_second_search_is_answered_by_the_cache(): void
+    {
+        $first = $this->get(self::SEARCH);
+        $second = $this->get(self::SEARCH);
+
+        $this->assertSame(self::BOTH_FREE, $first->getContent());
+        $this->assertSame(self::BOTH_FREE, $second->getContent());
+        $this->assertSame(
+            '{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1}',
+            $this->get('/stats')->getContent(),
+        );
+    }
+
+    public function test_a_booking_and_a_cancel_make_the_next_search_fresh(): void
+    {
+        $this->assertSame(self::BOTH_FREE, $this->get(self::SEARCH)->getContent());
+
+        $this->postJson('/reservations', self::MAYA)->assertCreated();
+        $this->assertSame(self::ONLY_R8, $this->get(self::SEARCH)->getContent());
+
+        $this->deleteJson('/reservations/R101')->assertNoContent();
+        $this->assertSame(self::BOTH_FREE, $this->get(self::SEARCH)->getContent());
     }
 
     public function test_the_contract_is_served(): void

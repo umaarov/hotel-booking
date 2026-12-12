@@ -210,3 +210,20 @@ Four more tests are ours. The lesson checks these by hand with curl on the list 
 - **A small contract.** `Stats` uses the `KeyValueStore` interface. The app gives it Redis, and the tests give it an array, so the tests need no Redis.
 - **Redis client.** `predis/predis` is written in PHP and is installed by Composer. The other choice, the `phpredis` extension, has to be installed on every machine. `REDIS_PREFIX` is empty, so keys in `redis-cli` have exactly the names the code uses.
 - **The measurement tool.** `tools/measure.php` reuses one curl handle, but PHP's built-in server closes the connection after each answer, so every search opens a new one.
+
+## Cache rule
+
+Booking and cancelling never read the cache. PostgreSQL is the source of truth.
+
+## The cache in PHP
+
+- **What is stored.** The key is `availability:v{version}:{checkIn}:{checkOut}` and lasts 30 seconds. The course stores only the free room numbers and takes the room types from a list the app read at start. PHP has no such list between requests, so the stored value holds each free room's number and type. A hit then needs no PostgreSQL query.
+- **Where it is.** `AvailabilityCache` uses the same `KeyValueStore` contract as the counters, so the tests run the real key and version code with an array in place of Redis. The array ignores the 30-second limit.
+- **When the version rises.** Only after a 201 or a 204, and after the database transaction has finished. Raised earlier, a search in between could store the old answer under the new version.
+- **If Redis is down.** A search fails. A booking is saved in PostgreSQL but the request ends in an error, because the version cannot be raised. There is no fallback yet.
+- **A counter must not stop a booking.** The counters are written while the booking's transaction is open. In the first version a stopped Redis therefore rolled the booking back. Now a counter that cannot be written is logged and skipped, and a test keeps it that way.
+
+## Tests of the cache
+
+- A second search is answered from the cache: one hit, one miss, two queries.
+- A booking and a cancel each make the next search fresh. With the line that raises the version after a booking removed, this test failed.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\AvailabilityCache;
 use App\Http\Stats;
 use App\Http\UnitOfWork;
 use App\Modules\Reservations\BookingResult;
@@ -31,6 +32,7 @@ final class HotelController
         private readonly RoomCatalog $catalog,
         private readonly UnitOfWork $unitOfWork,
         private readonly Stats $stats,
+        private readonly AvailabilityCache $cache,
     ) {}
 
     public function contract(): Response
@@ -71,23 +73,27 @@ final class HotelController
 
         $this->stats->countSearch();
 
-        return $this->unitOfWork->run(function (BookingService $service) use ($stay, $checkIn, $checkOut, $limit, $after): JsonResponse {
-            $rest = array_values(array_filter(
-                $service->findFreeRooms($stay),
-                fn (Room $room): bool => strcmp($room->number, $after) > 0,
-            ));
-            usort($rest, fn (Room $a, Room $b): int => strcmp($a->number, $b->number));
+        $key = $this->cache->key($checkIn, $checkOut);
+        $free = $this->cache->get($key);
 
-            $page = array_slice($rest, 0, (int) $limit);
-            $next = count($rest) > count($page) ? $page[count($page) - 1]->number : null;
+        if ($free === null) {
+            $this->stats->countCacheMiss();
+            $free = $this->freeRooms($stay);
+            $this->cache->put($key, $free);
+        } else {
+            $this->stats->countCacheHit();
+        }
 
-            return response()->json([
-                'checkIn' => $checkIn,
-                'checkOut' => $checkOut,
-                'rooms' => array_map(fn (Room $room): array => ['number' => $room->number, 'type' => $room->type], $page),
-                'next' => $next,
-            ]);
-        });
+        $rest = array_values(array_filter($free, fn (array $room): bool => strcmp($room['number'], $after) > 0));
+        $page = array_slice($rest, 0, (int) $limit);
+        $next = count($rest) > count($page) ? $page[count($page) - 1]['number'] : null;
+
+        return response()->json([
+            'checkIn' => $checkIn,
+            'checkOut' => $checkOut,
+            'rooms' => $page,
+            'next' => $next,
+        ]);
     }
 
     public function reserve(Request $request): JsonResponse
@@ -120,18 +126,43 @@ final class HotelController
         $guest = new Guest($body['guestName'], $body['guestEmail']);
         $stay = new DateRange($start, $end);
 
-        return $this->unitOfWork->run(
+        $response = $this->unitOfWork->run(
             fn (BookingService $service): JsonResponse => $this->toHttp($service->reserve($guest, $room, $stay)),
         );
+
+        if ($response->getStatusCode() === 201) {
+            $this->cache->invalidate();
+        }
+
+        return $response;
     }
 
     public function cancel(string $id): JsonResponse|Response
     {
-        return $this->unitOfWork->run(
+        $response = $this->unitOfWork->run(
             fn (BookingService $service): JsonResponse|Response => $service->cancel($id)
                 ? response()->noContent()
                 : $this->problem(404, 'NotFound', 'There is no confirmed reservation '.$id.'.'),
         );
+
+        if ($response->getStatusCode() === 204) {
+            $this->cache->invalidate();
+        }
+
+        return $response;
+    }
+
+    private function freeRooms(DateRange $stay): array
+    {
+        return $this->unitOfWork->run(function (BookingService $service) use ($stay): array {
+            $rooms = array_map(
+                fn (Room $room): array => ['number' => $room->number, 'type' => $room->type],
+                $service->findFreeRooms($stay),
+            );
+            usort($rooms, fn (array $a, array $b): int => strcmp($a['number'], $b['number']));
+
+            return $rooms;
+        });
     }
 
     private function toHttp(BookingResult $result): JsonResponse

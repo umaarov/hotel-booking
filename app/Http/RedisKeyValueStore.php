@@ -15,6 +15,11 @@ final class RedisKeyValueStore implements KeyValueStore
         return $this->redis->command('get', [$key]);
     }
 
+    public function set(string $key, string $value, int $ttlSeconds): void
+    {
+        $this->redis->command('setex', [$key, $ttlSeconds, $value]);
+    }
+
     public function increment(string $key): void
     {
         $this->redis->command('incr', [$key]);

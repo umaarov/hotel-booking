@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use Throwable;
+
 final class Stats
 {
     private const SEARCHES = 'stats:searches';
@@ -18,12 +20,22 @@ final class Stats
 
     public function countSearch(): void
     {
-        $this->store->increment(self::SEARCHES);
+        $this->increment(self::SEARCHES);
     }
 
     public function countDatabaseQuery(): void
     {
-        $this->store->increment(self::DATABASE_QUERIES);
+        $this->increment(self::DATABASE_QUERIES);
+    }
+
+    public function countCacheHit(): void
+    {
+        $this->increment(self::CACHE_HITS);
+    }
+
+    public function countCacheMiss(): void
+    {
+        $this->increment(self::CACHE_MISSES);
     }
 
     public function counts(): array
@@ -34,6 +46,15 @@ final class Stats
             'cacheHits' => $this->read(self::CACHE_HITS),
             'cacheMisses' => $this->read(self::CACHE_MISSES),
         ];
+    }
+
+    private function increment(string $key): void
+    {
+        try {
+            $this->store->increment($key);
+        } catch (Throwable $failure) {
+            report($failure);
+        }
     }
 
     private function read(string $key): int
