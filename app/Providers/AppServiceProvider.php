@@ -41,7 +41,8 @@ class AppServiceProvider extends ServiceProvider
                 $store = new PostgresReservationStore(DB::connection(), $rooms);
 
                 $counted = new CountingReservationStore($store, $app->make(Stats::class));
-                $service = new BookingService($rooms, $counted, new EmailNotificationSender, $this->slowStep());
+                $email = new EmailNotificationSender((float) config('hotel.email_seconds'));
+                $service = new BookingService($rooms, $counted, $email, $this->slowStep());
                 $result = $work($service);
                 $store->saveChanges();
 

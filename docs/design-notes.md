@@ -282,3 +282,9 @@ With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and t
 - **Ids can skip numbers.** A refused booking has already taken an id from the sequence.
 - **An existing database** needs the extension and the constraint added by hand (`adr-003-booking-concurrency.md`). Cancel any double bookings first.
 
+
+# P10 design notes
+
+## What the email costs
+
+The sender can be made slow with `HOTEL_EMAIL_SECONDS` (`config/hotel.php`). The numbers are in `queue-trace.md`. The email is sent inside the database transaction, so it must not only leave the request: it must also wait until the booking has committed.
