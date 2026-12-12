@@ -8,31 +8,33 @@ use App\Http\ClosureUnitOfWork;
 use App\Http\UnitOfWork;
 use App\Modules\Notifications\Internal\EmailNotificationSender;
 use App\Modules\Reservations\BookingService;
-use App\Modules\Reservations\Internal\InMemoryReservationStore;
-use App\Modules\Rooms\Internal\InMemoryRoomCatalog;
-use App\Modules\Rooms\Room;
+use App\Modules\Reservations\Internal\PostgresReservationStore;
+use App\Modules\Rooms\Internal\PostgresRoomCatalog;
 use App\Modules\Rooms\RoomCatalog;
 use Closure;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(RoomCatalog::class, fn (): RoomCatalog => new InMemoryRoomCatalog([
-            new Room('R7', 'Standard'),
-            new Room('R8', 'Deluxe'),
-        ]));
+        $this->app->singleton(
+            RoomCatalog::class,
+            fn (): RoomCatalog => new PostgresRoomCatalog(DB::connection()),
+        );
 
-        $this->app->singleton(UnitOfWork::class, function (Application $app): UnitOfWork {
-            $service = new BookingService(
-                $app->make(RoomCatalog::class)->all(),
-                new InMemoryReservationStore,
-                new EmailNotificationSender,
-            );
+        $this->app->singleton(UnitOfWork::class, fn (Application $app): UnitOfWork => new ClosureUnitOfWork(
+            fn (Closure $work): mixed => DB::transaction(function () use ($app, $work): mixed {
+                $rooms = $app->make(RoomCatalog::class)->all();
+                $store = new PostgresReservationStore(DB::connection(), $rooms);
 
-            return new ClosureUnitOfWork(fn (Closure $work): mixed => $work($service));
-        });
+                $result = $work(new BookingService($rooms, $store, new EmailNotificationSender));
+                $store->saveChanges();
+
+                return $result;
+            }),
+        ));
     }
 }

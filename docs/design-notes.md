@@ -182,5 +182,21 @@ Four more tests are ours. The lesson checks these by hand with curl on the list 
 - **The controller.** `HotelController` is in `app/Http/Controllers`, outside the four modules. It reads the request, checks what the booking rule cannot check, calls `BookingService` once and builds the answer. It uses `UnitOfWork`, an interface in `app/Http`, to run that call.
 - **Validation by hand.** The contract says 400 with problem details. Laravel's own validator would answer 422 with a different body, so the checks are written out. A date must match `YYYY-MM-DD` and survive a round trip through `DateTimeImmutable`, so `2026-02-30` is refused.
 - **The wiring.** `AppServiceProvider` is the Laravel service container's wiring. It is the second place, after `HotelDemo`, that may name internal classes, and `ArchitectureTest` lists both.
-- **One process for each request.** `php artisan serve` starts the app anew for every request, so the list store forgets everything between two requests. With curl, booking Maya twice answered 201 `R101` both times, and cancelling `R101` answered 404. The lesson expects 409 and then 204, which a program that stays running (Java, C#) gives. Here that behaviour is shown only by the tests. The curl proof has to wait for PostgreSQL.
+- **One process for each request.** `php artisan serve` starts the app anew for every request, so the list store forgets everything between two requests. With curl, booking Maya twice answered 201 `R101` both times, and cancelling `R101` answered 404. The lesson expects 409 and then 204, which a program that stays running (Java, C#) gives. Here the list store shows that behaviour only in the tests. With PostgreSQL the curl requests behave as the lesson expects (see `api-check.md`).
 - **Running it.** `php artisan serve --port=5080` uses PHP's built-in server, which handles one request at a time. The choice of a real server comes before the double-booking practice.
+
+## PostgreSQL stores
+
+`PostgresRoomCatalog` and `PostgresReservationStore` live in the `Internal` folders of Rooms and Reservations, and only the wiring names them. `BookingService` was not edited. The console demo and the race demo still use the lists.
+
+- **Unit of work.** For each request the wiring opens a database transaction, creates a fresh store and a `BookingService`, runs the endpoint's work, and then calls `saveChanges()`. A new booking is inserted at once. A cancel only changes the object, and `saveChanges()` writes the new status.
+- **No ORM in the store.** The course stores use an ORM (EF Core, JPA) that notices changed rows by itself. Here the store uses Laravel's query builder, so it remembers each reservation it hands out, with its status, and compares at the end.
+- **Rooms are read in every request.** A Java or C# app reads the rooms once when it starts. PHP starts anew for each request, so the rooms table is queried each time, and twice for a booking (once to find the room, once for the service). This matters when the queries are counted for the cache.
+- **The schema.** It comes from `db/init.sql`, as in the lesson. Laravel migrations are not used.
+- **The transaction does not stop the double booking.** PostgreSQL's default level (read committed) lets two requests both see a free room. They can also both pick the same next id, and then the second insert is refused with a server error. This has not been reproduced over HTTP yet. It is fixed in a later practice.
+
+## After
+
+- Tests: 30 passed, 74 assertions (`php artisan test`). They need no database.
+- The seven requests answered as expected against PostgreSQL.
+- Restart check: after stopping and starting the app, Maya's booking `R102` was still there.
