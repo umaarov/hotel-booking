@@ -227,3 +227,11 @@ Booking and cancelling never read the cache. PostgreSQL is the source of truth.
 
 - A second search is answered from the cache: one hit, one miss, two queries.
 - A booking and a cancel each make the next search fresh. With the line that raises the version after a booking removed, this test failed.
+
+## After
+
+- Tests: 33 passed (`php artisan test`). The console demo prints the same nine lines, and the race demo still double-books.
+- Measurements: 2,000 counted queries and 15.4 ms on average without the cache, 2 queries and 5.9 ms with it (`cache-experiment.md`).
+- Stale result: seen on the running app, then fixed by raising the version after every booking and cancel.
+
+The decision is recorded in `adr-002-cache-availability.md`.

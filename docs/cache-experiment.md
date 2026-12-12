@@ -44,3 +44,18 @@ Every successful booking or cancel now raises `availability:version`, which is p
 2. Maya books R7: 201 `R101`. The version becomes 1.
 3. Search again: R8 only. The key with version 1 does not exist yet, so PostgreSQL is asked.
 4. Omar asks for R7: 409 `Unavailable`.
+
+## Hot key and the next bottleneck
+
+1,000 searches for 31 December to 2 January gave 1 miss, 999 hits and 2 counted queries (average 6.0 ms, p95 8.0 ms). Then one New Year stay was booked and searched once. Redis held both the old and the new copy:
+
+```text
+availability:v1:2026-11-12:2026-11-14
+availability:v1:2026-12-31:2027-01-02
+availability:v2:2026-12-31:2027-01-02
+availability:version
+```
+
+- **Hot key.** Around New Year most guests ask for the same stay, so one key answers most searches. With several Redis servers that one key still lives on one of them.
+- **Every booking empties the cache.** The version changes for all stays, not only for the stay that was booked. In a busy sale the next search after each booking goes to PostgreSQL again.
+- **The next bottleneck.** Searches now cost mostly Redis. What is left for PostgreSQL is booking, which must be exact and cannot be cached. Two bookings for the same room at the same moment can still both pass the check.
