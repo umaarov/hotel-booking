@@ -18,6 +18,11 @@ final class InMemoryReservationStore implements ReservationStore
         return count($this->rows);
     }
 
+    public function nextReservationId(): string
+    {
+        return 'R'.(101 + count($this->rows));
+    }
+
     public function hasOverlap(Room $room, DateRange $stay): bool
     {
         foreach ($this->rows as $row) {

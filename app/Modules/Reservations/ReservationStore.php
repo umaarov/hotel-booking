@@ -10,6 +10,8 @@ interface ReservationStore
 {
     public function count(): int;
 
+    public function nextReservationId(): string;
+
     public function hasOverlap(Room $room, DateRange $stay): bool;
 
     public function save(Reservation $reservation): void;

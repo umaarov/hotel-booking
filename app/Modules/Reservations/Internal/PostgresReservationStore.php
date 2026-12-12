@@ -28,6 +28,11 @@ final class PostgresReservationStore implements ReservationStore
         return $this->reservations()->count();
     }
 
+    public function nextReservationId(): string
+    {
+        return 'R'.$this->db->selectOne("SELECT nextval('reservation_ids') AS id")->id;
+    }
+
     public function hasOverlap(Room $room, DateRange $stay): bool
     {
         return $this->confirmedOverlapping($room, $stay)->exists();

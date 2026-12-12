@@ -41,11 +41,19 @@ class AppServiceProvider extends ServiceProvider
                 $store = new PostgresReservationStore(DB::connection(), $rooms);
 
                 $counted = new CountingReservationStore($store, $app->make(Stats::class));
-                $result = $work(new BookingService($rooms, $counted, new EmailNotificationSender));
+                $service = new BookingService($rooms, $counted, new EmailNotificationSender, $this->slowStep());
+                $result = $work($service);
                 $store->saveChanges();
 
                 return $result;
             }),
         ));
+    }
+
+    private function slowStep(): ?Closure
+    {
+        $seconds = (float) config('hotel.slow_step');
+
+        return $seconds > 0 ? fn () => usleep((int) ($seconds * 1_000_000)) : null;
     }
 }

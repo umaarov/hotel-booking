@@ -14,4 +14,6 @@ CREATE TABLE reservations (
     CHECK (check_out > check_in)
 );
 
+CREATE SEQUENCE reservation_ids START 101;
+
 INSERT INTO rooms (number, type) VALUES ('R7', 'Standard'), ('R8', 'Deluxe');

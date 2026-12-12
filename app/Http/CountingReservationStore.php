@@ -23,6 +23,13 @@ final class CountingReservationStore implements ReservationStore
         return $this->store->count();
     }
 
+    public function nextReservationId(): string
+    {
+        $this->stats->countDatabaseQuery();
+
+        return $this->store->nextReservationId();
+    }
+
     public function hasOverlap(Room $room, DateRange $stay): bool
     {
         $this->stats->countDatabaseQuery();

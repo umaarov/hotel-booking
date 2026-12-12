@@ -235,3 +235,30 @@ Booking and cancelling never read the cache. PostgreSQL is the source of truth.
 - Stale result: seen on the running app, then fixed by raising the version after every booking and cancel.
 
 The decision is recorded in `adr-002-cache-availability.md`.
+
+# P09 design notes
+
+## Reservation ids
+
+Ids came from counting the rows, so two requests that counted at the same moment got the same id. PostgreSQL now hands them out from the sequence `reservation_ids`, and the list store counts its own rows. `db/init.sql` runs only for a new database, so a database that already exists needs:
+
+```sql
+CREATE SEQUENCE reservation_ids START 101;
+SELECT setval('reservation_ids', GREATEST(101, (SELECT count(*) FROM reservations) + 101), false);
+```
+
+## Making the race happen
+
+- **Slow step.** `HOTEL_SLOW_STEP=1` makes each booking wait one second between its check and its save. It is read in `config/hotel.php` and is off unless the variable is set. It does not create the bug, it only makes it easy to hit.
+- **Race tool.** `php tools/race.php` sends Maya's booking and, 500 ms later, Omar's. The course uses async tasks. PHP sends both with `curl_multi`. A second address can be given for Omar.
+
+## The server matters
+
+The same race was run against PHP's built-in server twice, with `HOTEL_SLOW_STEP=1`:
+
+| Server | Answers | Confirmed rows |
+|---|---|---|
+| `php artisan serve --no-reload` (one process) | 201 and 409 | 1 |
+| `PHP_CLI_SERVER_WORKERS=4 php artisan serve --no-reload` | 201 and 201 | 2 |
+
+With one process the tool reports that all is correct, although nothing protects the rule: Omar's request simply waits until Maya's is finished. A test on such a server cannot find this bug. The PHP manual calls the several-workers option experimental and not for production, and it does not work on Windows. Laravel ignores the variable without `--no-reload`.

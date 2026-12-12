@@ -40,7 +40,7 @@ final class BookingService
             ($this->slowStep)();
         }
 
-        $reservation = new Reservation('R'.(101 + $this->store->count()), $guest, $room, $stay);
+        $reservation = new Reservation($this->store->nextReservationId(), $guest, $room, $stay);
         $this->store->save($reservation);
 
         try {
