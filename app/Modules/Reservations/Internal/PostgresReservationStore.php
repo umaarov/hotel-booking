@@ -6,12 +6,14 @@ namespace App\Modules\Reservations\Internal;
 
 use App\Modules\Reservations\DateRange;
 use App\Modules\Reservations\Guest;
+use App\Modules\Reservations\OverlapRejected;
 use App\Modules\Reservations\Reservation;
 use App\Modules\Reservations\ReservationStatus;
 use App\Modules\Reservations\ReservationStore;
 use App\Modules\Rooms\Room;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use RuntimeException;
 
 final class PostgresReservationStore implements ReservationStore
@@ -40,15 +42,27 @@ final class PostgresReservationStore implements ReservationStore
 
     public function save(Reservation $reservation): void
     {
-        $this->reservations()->insert([
-            'id' => $reservation->id,
-            'guest_name' => $reservation->guest->name,
-            'guest_email' => $reservation->guest->email,
-            'room' => $reservation->room->number,
-            'check_in' => $reservation->stay->checkIn->format('Y-m-d'),
-            'check_out' => $reservation->stay->checkOut->format('Y-m-d'),
-            'status' => $reservation->status()->value,
-        ]);
+        try {
+            $this->db->transaction(function () use ($reservation): void {
+                $this->db->select('SELECT pg_advisory_xact_lock(hashtext(?))', [$reservation->room->number]);
+
+                $this->reservations()->insert([
+                    'id' => $reservation->id,
+                    'guest_name' => $reservation->guest->name,
+                    'guest_email' => $reservation->guest->email,
+                    'room' => $reservation->room->number,
+                    'check_in' => $reservation->stay->checkIn->format('Y-m-d'),
+                    'check_out' => $reservation->stay->checkOut->format('Y-m-d'),
+                    'status' => $reservation->status()->value,
+                ]);
+            });
+        } catch (QueryException $failure) {
+            if (! $this->isOverlapRefusal($failure)) {
+                throw $failure;
+            }
+
+            throw new OverlapRejected("{$reservation->room->number} already has a confirmed reservation for these nights.");
+        }
     }
 
     public function find(string $id): ?Reservation
@@ -93,6 +107,12 @@ final class PostgresReservationStore implements ReservationStore
                     ->update(['status' => $reservation->status()->value]);
             }
         }
+    }
+
+    private function isOverlapRefusal(QueryException $failure): bool
+    {
+        return ($failure->errorInfo[0] ?? null) === '23P01'
+            && str_contains($failure->errorInfo[2] ?? '', 'reservations_no_overlap');
     }
 
     private function reservations(): Builder

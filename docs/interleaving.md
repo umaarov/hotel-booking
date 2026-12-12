@@ -48,6 +48,7 @@ A room never has two confirmed reservations for the same night.
 | Check inside the app's own store | Only inside one process: `hotel:demo --race` now gives the room to one guest. The web app does not use this store, and two instances still double-booked. | Almost nothing, and it protects nothing that is shared. |
 | `SELECT ... FOR UPDATE` on a guard row | Yes | Omar waited 0.98 seconds for a room he did not get. Every booking of a room queues behind the one in front. |
 | Version check on the guard row | Yes | Nobody waited. The loser rolled back and did the work a second time. |
+| Exclusion constraint on `reservations` | Yes, on one instance and on two, and for a direct `INSERT` | The double booking had to be cleared first, and inserts for one room had to be put in a queue to avoid deadlocks. |
 
 ## The check inside the app
 
@@ -117,3 +118,34 @@ Maya held her transaction open for 1.5 seconds. Omar's wait was 0.98 seconds. On
 Only R102 was saved. A retry has to read everything again, including the overlap check, and needs a limit.
 
 The guard table was dropped after the experiments.
+
+## What it took to turn the constraint on
+
+The table still held a double booking from the race, and PostgreSQL refused:
+
+```text
+ERROR:  could not create exclusion constraint "reservations_no_overlap"
+DETAIL:  Key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)) conflicts with key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)).
+```
+
+After `UPDATE reservations SET status = 'Cancelled' WHERE id = 'R102';` the same `ALTER TABLE` worked. A cancelled row does not count.
+
+The same race, with the same slow step, then gave:
+
+```text
+Maya -> 201 Created {"id":"R101","status":"Confirmed","notificationFailed":false}
+Omar -> 409 Conflict {"title":"Unavailable","status":409,"detail":"The room is booked for at least one night of this stay."}
+
+Accepted bookings for R7 on 12-14 Nov: 1
+```
+
+Two instances gave the same result. An overlapping `INSERT` typed into `psql` was refused:
+
+```text
+ERROR:  conflicting key value violates exclusion constraint "reservations_no_overlap"
+```
+
+## What I kept
+
+The check before the save, the constraint behind it, and a lock for each room around the insert. The reasons are in `adr-003-booking-concurrency.md`.
+

@@ -271,4 +271,14 @@ With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and t
 
 ## The store refuses an overlap
 
-`ReservationStore::save()` now promises to refuse an overlapping reservation. The list store keeps the promise with a check inside `save()`. The PostgreSQL store does not keep it yet. The two new tests use Fibers where the course uses two threads. The trace and the repairs that were tried are in `interleaving.md`.
+`ReservationStore::save()` now promises to refuse an overlapping reservation. The list store keeps the promise with a check inside `save()`. The PostgreSQL store did not keep it at this step. The two new tests use Fibers where the course uses two threads. The trace and the repairs that were tried are in `interleaving.md`.
+
+## After
+
+- **Before:** the rule lived in one `if` in `BookingService`, and two requests could both pass it.
+- **After:** PostgreSQL refuses the second row. The app turns that refusal into `Unavailable`.
+- **Savepoint.** In PostgreSQL a failed statement spoils the whole transaction. The store runs the insert inside a nested `transaction()`, which Laravel turns into a savepoint, so the request can still finish.
+- **One step the course does not have.** The store locks the room with `pg_advisory_xact_lock` before the insert. Without it, eight bookings at once could end in deadlocks and 500 answers.
+- **Ids can skip numbers.** A refused booking has already taken an id from the sequence.
+- **An existing database** needs the extension and the constraint added by hand (`adr-003-booking-concurrency.md`). Cancel any double bookings first.
+
