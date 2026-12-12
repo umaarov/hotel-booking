@@ -159,3 +159,28 @@ The estimate is in `capacity.md`. At the peak, 3.33 searches a second cause 133 
 1. **Order of the free rooms.** Room numbers are text, so rooms come in text order: `R10` is before `R7`. The `after` value is compared as text too, so a client knows what the next page is.
 2. **What a client compares.** A client compares the `title` of an error, such as `Unavailable`. The `detail` sentence is for people and may change.
 3. **Room types.** The type is data from the `rooms` table, such as `Standard` or `Deluxe`. It is not a fixed list in the API, so a new type needs no change to the contract.
+
+## API tests
+
+The tests send requests through Laravel's HTTP test calls, with no server and no database. `setUp` puts the list store behind the API.
+
+- Search for 12–14 November: 200 and the exact body with R7 and R8.
+- Book Maya for R7, then Omar for R7 13–15 November: 201 with `R101`, then 409 `Unavailable`.
+- Book with a check-out that equals the check-in: 400 `InvalidDates` as `application/problem+json`.
+- Book Maya, then cancel `R101` twice: 204, then 404 `NotFound`.
+
+Four more tests are ours. The lesson checks these by hand with curl on the list store, which cannot work in PHP (see below).
+
+- Paging: `limit=1` gives R7 and `next` is `R7`, then `after=R7` gives R8 and `next` is null.
+- A room the hotel does not have: 400 `UnknownRoom`.
+- A body with a missing field: 400 `InvalidRequest`.
+- `GET /openapi.yaml` serves the contract.
+
+## How the web app looks in PHP
+
+- **Routes.** `routes/api.php` has no `/api` prefix (`apiPrefix: ''` in `bootstrap/app.php`), so the paths are the ones in the contract. The api group has no session and no CSRF check, which suits a JSON API.
+- **The controller.** `HotelController` is in `app/Http/Controllers`, outside the four modules. It reads the request, checks what the booking rule cannot check, calls `BookingService` once and builds the answer. It uses `UnitOfWork`, an interface in `app/Http`, to run that call.
+- **Validation by hand.** The contract says 400 with problem details. Laravel's own validator would answer 422 with a different body, so the checks are written out. A date must match `YYYY-MM-DD` and survive a round trip through `DateTimeImmutable`, so `2026-02-30` is refused.
+- **The wiring.** `AppServiceProvider` is the Laravel service container's wiring. It is the second place, after `HotelDemo`, that may name internal classes, and `ArchitectureTest` lists both.
+- **One process for each request.** `php artisan serve` starts the app anew for every request, so the list store forgets everything between two requests. With curl, booking Maya twice answered 201 `R101` both times, and cancelling `R101` answered 404. The lesson expects 409 and then 204, which a program that stays running (Java, C#) gives. Here that behaviour is shown only by the tests. The curl proof has to wait for PostgreSQL.
+- **Running it.** `php artisan serve --port=5080` uses PHP's built-in server, which handles one request at a time. The choice of a real server comes before the double-booking practice.

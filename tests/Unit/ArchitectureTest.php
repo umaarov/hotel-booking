@@ -16,7 +16,7 @@ use Symfony\Component\Finder\Finder;
 
 class ArchitectureTest extends TestCase
 {
-    private const WIRING = ['Console/Commands/HotelDemo.php'];
+    private const WIRING = ['Console/Commands/HotelDemo.php', 'Providers/AppServiceProvider.php'];
 
     public function test_reservations_uses_only_the_public_contracts_of_other_modules(): void
     {
