@@ -41,7 +41,12 @@ final class BookingService
         }
 
         $reservation = new Reservation($this->store->nextReservationId(), $guest, $room, $stay);
-        $this->store->save($reservation);
+
+        try {
+            $this->store->save($reservation);
+        } catch (OverlapRejected) {
+            return new BookingResult('Unavailable');
+        }
 
         try {
             $this->notifications->sendConfirmation(new Confirmation(

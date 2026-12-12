@@ -27,14 +27,14 @@ TXT;
         $this->assertSame($expected, trim(Artisan::output()));
     }
 
-    public function test_the_race_demo_shows_a_double_booking(): void
+    public function test_the_race_demo_gives_the_room_to_one_guest_only(): void
     {
         $expected = <<<'TXT'
 Maya and Omar both book R7 for 12-14 Nov at the same moment...
 Maya: Accepted R101
-Omar: Accepted R102
-Confirmed reservations for R7 on 12-14 Nov: 2
-Double booking! Both requests checked before either one saved.
+Omar: Unavailable
+Confirmed reservations for R7 on 12-14 Nov: 1
+Only one guest has R7.
 TXT;
 
         $this->assertSame(0, Artisan::call('hotel:demo', ['--race' => true]));

@@ -268,3 +268,7 @@ With one process the tool reports that all is correct, although nothing protects
 The app now runs in FrankenPHP (`docker compose up -d`, port 5080). The reasons are in `adr-004-web-server.md`. In the container it reaches PostgreSQL as `db` and Redis as `cache`; these settings in `docker-compose.yml` override `.env`.
 
 With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and the table holds two confirmed rows. The seven requests of `api-check.md` were run again against FrankenPHP and gave the same answers.
+
+## The store refuses an overlap
+
+`ReservationStore::save()` now promises to refuse an overlapping reservation. The list store keeps the promise with a check inside `save()`. The PostgreSQL store does not keep it yet. The two new tests use Fibers where the course uses two threads. The trace and the repairs that were tried are in `interleaving.md`.

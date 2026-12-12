@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reservations\Internal;
 
 use App\Modules\Reservations\DateRange;
+use App\Modules\Reservations\OverlapRejected;
 use App\Modules\Reservations\Reservation;
 use App\Modules\Reservations\ReservationStore;
 use App\Modules\Rooms\Room;
@@ -36,6 +37,10 @@ final class InMemoryReservationStore implements ReservationStore
 
     public function save(Reservation $reservation): void
     {
+        if ($this->hasOverlap($reservation->room, $reservation->stay)) {
+            throw new OverlapRejected("{$reservation->room->number} already has a confirmed reservation for these nights.");
+        }
+
         $this->rows[] = $reservation;
     }
 

@@ -9,8 +9,11 @@ use App\Modules\Reservations\BookingService;
 use App\Modules\Reservations\DateRange;
 use App\Modules\Reservations\Guest;
 use App\Modules\Reservations\Internal\InMemoryReservationStore;
+use App\Modules\Reservations\OverlapRejected;
+use App\Modules\Reservations\Reservation;
 use App\Modules\Reservations\ReservationStatus;
 use App\Modules\Rooms\Room;
+use Fiber;
 use PHPUnit\Framework\TestCase;
 use Tests\Fakes\FakeNotificationSender;
 
@@ -156,5 +159,31 @@ class BookingServiceTest extends TestCase
         $service->reserve($this->maya, $this->r7, $this->nov(12, 14));
 
         $this->assertSame(1, $sms->sent());
+    }
+
+    public function test_two_bookings_at_the_same_moment_give_the_room_to_one_guest(): void
+    {
+        $service = new BookingService([$this->r7], $this->store, $this->sender, fn () => Fiber::suspend());
+        $stay = DateRange::between('2026-11-12', '2026-11-14');
+
+        $maya = new Fiber(fn () => $service->reserve($this->maya, $this->r7, $stay));
+        $omar = new Fiber(fn () => $service->reserve($this->omar, $this->r7, $stay));
+        $maya->start();
+        $omar->start();
+        $maya->resume();
+        $omar->resume();
+
+        $this->assertSame('Accepted', $maya->getReturn()->outcome);
+        $this->assertSame('Unavailable', $omar->getReturn()->outcome);
+        $this->assertSame(1, $this->store->countConfirmed($this->r7, $stay));
+    }
+
+    public function test_the_store_refuses_an_overlapping_save_even_without_the_pre_check(): void
+    {
+        $this->store->save(new Reservation('R101', $this->maya, $this->r7, DateRange::between('2026-11-12', '2026-11-14')));
+
+        $this->expectException(OverlapRejected::class);
+
+        $this->store->save(new Reservation('R102', $this->omar, $this->r7, DateRange::between('2026-11-13', '2026-11-15')));
     }
 }
