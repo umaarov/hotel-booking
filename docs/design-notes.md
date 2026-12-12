@@ -262,3 +262,9 @@ The same race was run against PHP's built-in server twice, with `HOTEL_SLOW_STEP
 | `PHP_CLI_SERVER_WORKERS=4 php artisan serve --no-reload` | 201 and 201 | 2 |
 
 With one process the tool reports that all is correct, although nothing protects the rule: Omar's request simply waits until Maya's is finished. A test on such a server cannot find this bug. The PHP manual calls the several-workers option experimental and not for production, and it does not work on Windows. Laravel ignores the variable without `--no-reload`.
+
+## The web server
+
+The app now runs in FrankenPHP (`docker compose up -d`, port 5080). The reasons are in `adr-004-web-server.md`. In the container it reaches PostgreSQL as `db` and Redis as `cache`; these settings in `docker-compose.yml` override `.env`.
+
+With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and the table holds two confirmed rows. The seven requests of `api-check.md` were run again against FrankenPHP and gave the same answers.

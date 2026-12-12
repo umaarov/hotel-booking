@@ -1,4 +1,21 @@
 services:
+  app:
+    build: ./docker
+    environment:
+      SERVER_NAME: ":5080"
+      DB_HOST: db
+      DB_PORT: 5432
+      REDIS_HOST: cache
+      REDIS_PORT: 6379
+      HOTEL_SLOW_STEP: "${HOTEL_SLOW_STEP:-0}"
+    ports:
+      - "${APP_PORT:-5080}:5080"
+    volumes:
+      - .:/app
+    depends_on:
+      - db
+      - cache
+
   db:
     image: postgres:18
     environment:
