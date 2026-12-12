@@ -1,46 +1,56 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Hotel booking
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A small booking API for a hotel with two rooms, built with Laravel 13 as a modular monolith: Rooms, Reservations, Payments and Notifications. It is a study project in software design and architecture.
 
-## About Laravel
+## What it does
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Search free rooms, book a room, read and cancel a reservation, change its special request.
+- Never sells a room twice: PostgreSQL refuses overlapping stays.
+- Takes a deposit from a simulated card company with a saga.
+- Sends the confirmation email through a transactional outbox and a Redis stream.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+The API is described in [docs/openapi.yaml](docs/openapi.yaml).
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Run it
 
-## Learning Laravel
+You need Docker, PHP 8.3 or newer and Composer.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+```sh
+composer install
+cp .env.example .env
+php artisan key:generate
+docker compose build app
+docker compose up -d
+```
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+The API answers on port 5080.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+```sh
+curl 'http://localhost:5080/rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14'
+curl -X POST http://localhost:5080/reservations -H 'Content-Type: application/json' --data @docs/requests/maya-r7.json
+docker compose logs worker
+```
 
-## Contributing
+The database scripts run only on empty volumes. To start over: `docker compose down -v`.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Service | What it is | Port |
+| --- | --- | --- |
+| `app` | the API (FrankenPHP) | 5080 |
+| `relay`, `worker` | publish outbox notes, send emails | - |
+| `db`, `replica` | hotel database and its read replica | 5432, 5433 |
+| `payments` | the card company's database | 5434 |
+| `cache`, `broker` | Redis | 6379, 6380 |
 
-## Code of Conduct
+## Test it
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```sh
+php artisan test
+```
 
-## Security Vulnerabilities
+The tests use in-memory parts and need no containers. `php artisan hotel:demo` walks through the booking rules.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Documents
 
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- [docs/design-notes.md](docs/design-notes.md): how the design grew, and where PHP differs
+- `docs/adr-*.md`: decisions and what was rejected
+- [docs/service-boundaries.md](docs/service-boundaries.md) and [docs/scorecard.md](docs/scorecard.md): what to split off, and why

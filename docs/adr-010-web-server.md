@@ -1,4 +1,4 @@
-# ADR-004: Serve the app with FrankenPHP in Docker
+# ADR-010: Serve the app with FrankenPHP in Docker
 
 Status: Accepted, 12 December 2026
 
@@ -8,7 +8,7 @@ The app has to handle several requests at the same moment, as a real hotel site 
 
 ## Decision
 
-Run the app with FrankenPHP (`dunglas/frankenphp`, PHP 8.5) as the service `app` in `docker-compose.yml`, on port 5080. It runs in classic mode: every request starts the app anew, as under php-fpm, and several threads serve requests at once. The image adds only the `pdo_pgsql` extension. The project folder is mounted into the container.
+Run the app with FrankenPHP (`dunglas/frankenphp`, PHP 8.5) as the service `app` in `docker-compose.yml`, on port 5080. It runs in classic mode: every request starts the app anew, as under php-fpm, and several threads serve requests at once. The image adds the `pdo_pgsql` extension, and `pcntl` for the queue worker. The project folder is mounted into the container.
 
 ## Alternatives considered
 

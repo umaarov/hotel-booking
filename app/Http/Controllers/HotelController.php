@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\AvailabilityCache;
+use App\Http\Reads;
+use App\Http\ReadYourWrites;
 use App\Http\Stats;
 use App\Http\UnitOfWork;
-use App\Modules\Notifications\NotificationQueue;
-use App\Modules\Reservations\BookingResult;
+use App\Modules\Reservations\BookingSaga;
 use App\Modules\Reservations\BookingService;
 use App\Modules\Reservations\DateRange;
+use App\Modules\Reservations\EditOutcome;
 use App\Modules\Reservations\Guest;
+use App\Modules\Reservations\Reservation;
+use App\Modules\Reservations\ReservationStatus;
+use App\Modules\Reservations\SagaAnswer;
+use App\Modules\Reservations\SagaOutcome;
+use App\Modules\Reservations\SpecialRequestEdit;
 use App\Modules\Rooms\Room;
 use App\Modules\Rooms\RoomCatalog;
 use DateTimeImmutable;
@@ -29,12 +36,22 @@ final class HotelController
 
     private const ORDER_DETAIL = 'checkOut must be after checkIn.';
 
+    private const READ_FROM = 'Hotel-Read-From';
+
+    private const EDIT_DETAIL = 'The body must be JSON with specialRequest (text of 1 to 200 characters, or null) and basedOn (the version you read, such as {"A": 1}).';
+
+    private const LONGEST_REQUEST = 200;
+
+    private const LARGEST_COUNTER = 2147483647;
+
     public function __construct(
         private readonly RoomCatalog $catalog,
+        private readonly BookingSaga $saga,
         private readonly UnitOfWork $unitOfWork,
         private readonly Stats $stats,
         private readonly AvailabilityCache $cache,
-        private readonly NotificationQueue $notifications,
+        private readonly Reads $reads,
+        private readonly ReadYourWrites $ownWrites,
     ) {}
 
     public function contract(): Response
@@ -44,14 +61,12 @@ final class HotelController
 
     public function stats(): JsonResponse
     {
-        $notifications = $this->notifications->counts();
-
         return response()->json([
             ...$this->stats->counts(),
-            'notificationsAccepted' => $notifications->accepted,
-            'notificationsRejected' => $notifications->rejected,
-            'notificationsCompleted' => $notifications->completed,
-            'notificationsQueued' => $notifications->queued,
+            'notificationsAccepted' => 0,
+            'notificationsRejected' => 0,
+            'notificationsCompleted' => 0,
+            'notificationsQueued' => 0,
         ]);
     }
 
@@ -85,10 +100,16 @@ final class HotelController
 
         $key = $this->cache->key($checkIn, $checkOut);
         $free = $this->cache->get($key);
+        $headers = [];
 
         if ($free === null) {
             $this->stats->countCacheMiss();
-            $free = $this->freeRooms($stay);
+            $answer = $this->reads->run(
+                $this->ownWrites->choose($request),
+                fn (BookingService $service): array => $this->freeRooms($service, $stay),
+            );
+            $free = $answer->result;
+            $headers = [self::READ_FROM => $answer->from->value];
             $this->cache->put($key, $free);
         } else {
             $this->stats->countCacheHit();
@@ -103,7 +124,31 @@ final class HotelController
             'checkOut' => $checkOut,
             'rooms' => $page,
             'next' => $next,
-        ]);
+        ], 200, $headers);
+    }
+
+    public function show(Request $request, string $id): JsonResponse
+    {
+        $answer = $this->reads->run(
+            $this->ownWrites->choose($request),
+            fn (BookingService $service): ?Reservation => $service->findReservation($id),
+        );
+        $reservation = $answer->result;
+
+        $response = $reservation === null || $reservation->status() === ReservationStatus::Pending
+            ? $this->problem(404, 'NotFound', 'There is no reservation '.$id.'.')
+            : response()->json([
+                'id' => $reservation->id,
+                'room' => $reservation->room->number,
+                'checkIn' => $reservation->stay->checkIn->format('Y-m-d'),
+                'checkOut' => $reservation->stay->checkOut->format('Y-m-d'),
+                'status' => $reservation->status()->value,
+                'specialRequest' => $reservation->specialRequest,
+                'version' => (object) $reservation->version,
+            ]);
+        $response->headers->set(self::READ_FROM, $answer->from->value);
+
+        return $response;
     }
 
     public function reserve(Request $request): JsonResponse
@@ -136,12 +181,33 @@ final class HotelController
         $guest = new Guest($body['guestName'], $body['guestEmail']);
         $stay = new DateRange($start, $end);
 
-        $response = $this->unitOfWork->run(
-            fn (BookingService $service): JsonResponse => $this->toHttp($service->reserve($guest, $room, $stay)),
-        );
+        $key = (string) $request->header('Idempotency-Key');
+        $requestHash = md5(implode('|', array_map(fn (string $field): string => $body[$field], self::FIELDS)));
+
+        $response = $this->toHttp($this->saga->book($guest, $room, $stay, $key === '' ? null : $key, $requestHash));
 
         if ($response->getStatusCode() === 201) {
-            $this->cache->invalidate();
+            $this->ownWrites->remember($response);
+        }
+
+        return $response;
+    }
+
+    public function changeSpecialRequest(Request $request, string $id): JsonResponse
+    {
+        $edit = $request->isJson() ? json_decode($request->getContent()) : null;
+
+        if (! $this->isSpecialRequestEdit($edit)) {
+            return $this->problem(400, 'InvalidRequest', self::EDIT_DETAIL);
+        }
+
+        $response = $this->unitOfWork->run(fn (BookingService $service): JsonResponse => $this->editToHttp(
+            $service->editSpecialRequest($id, $edit->specialRequest, (array) $edit->basedOn),
+            $id,
+        ));
+
+        if ($response->getStatusCode() === 200) {
+            $this->ownWrites->remember($response);
         }
 
         return $response;
@@ -157,35 +223,93 @@ final class HotelController
 
         if ($response->getStatusCode() === 204) {
             $this->cache->invalidate();
+            $this->ownWrites->remember($response);
         }
 
         return $response;
     }
 
-    private function freeRooms(DateRange $stay): array
+    private function freeRooms(BookingService $service, DateRange $stay): array
     {
-        return $this->unitOfWork->run(function (BookingService $service) use ($stay): array {
-            $rooms = array_map(
-                fn (Room $room): array => ['number' => $room->number, 'type' => $room->type],
-                $service->findFreeRooms($stay),
-            );
-            usort($rooms, fn (array $a, array $b): int => strcmp($a['number'], $b['number']));
+        $rooms = array_map(
+            fn (Room $room): array => ['number' => $room->number, 'type' => $room->type],
+            $service->findFreeRooms($stay),
+        );
+        usort($rooms, fn (array $a, array $b): int => strcmp($a['number'], $b['number']));
 
-            return $rooms;
-        });
+        return $rooms;
     }
 
-    private function toHttp(BookingResult $result): JsonResponse
+    private function toHttp(SagaAnswer $answer): JsonResponse
     {
-        return match ($result->outcome) {
-            'Accepted' => response()->json([
-                'id' => $result->reservationId,
+        if ($answer->outcome === SagaOutcome::Booked) {
+            return response()->json([
+                'id' => $answer->reservationId,
                 'status' => 'Confirmed',
-                'notificationFailed' => $result->notificationFailed,
-            ], 201),
-            'Unavailable' => $this->problem(409, 'Unavailable', 'The room is booked for at least one night of this stay.'),
-            default => $this->problem(400, 'InvalidDates', self::ORDER_DETAIL),
+                'notificationFailed' => false,
+            ], 201);
+        }
+
+        if ($answer->outcome === SagaOutcome::DepositDeclined) {
+            return $this->problem(402, 'DepositDeclined', 'The card company declined the deposit for this stay. Nothing was taken.');
+        }
+
+        if ($answer->outcome === SagaOutcome::RoomWithdrawn) {
+            return $this->problem(409, 'RoomWithdrawn', 'The room went out of service before the booking could be confirmed. Any deposit taken is being refunded.');
+        }
+
+        if ($answer->outcome === SagaOutcome::DepositUnconfirmed) {
+            return $this->problem(503, 'DepositUnconfirmed', 'The card company did not answer, so nothing was booked. Any deposit it took will be refunded.');
+        }
+
+        if ($answer->inProgress) {
+            return $this->problem(409, 'BookingInProgress', 'This booking is still being made. Send the same request again in a moment.')
+                ->header('Retry-After', '1');
+        }
+
+        if ($answer->keyReused) {
+            return $this->problem(422, 'IdempotencyKeyReused', 'This key was used for a different request.');
+        }
+
+        return $answer->refused === 'Unavailable'
+            ? $this->problem(409, 'Unavailable', 'The room is booked, or out of service, for at least one night of this stay.')
+            : $this->problem(400, 'InvalidDates', self::ORDER_DETAIL);
+    }
+
+    private function editToHttp(SpecialRequestEdit $edit, string $id): JsonResponse
+    {
+        return match ($edit->outcome) {
+            EditOutcome::Applied => response()->json([
+                'id' => $id,
+                'specialRequest' => $edit->specialRequest,
+                'version' => (object) $edit->version,
+            ]),
+            EditOutcome::Stale => $this->problem(409, 'VersionStale', 'Your copy is older than the reservation\'s: read it again, then make your change.'),
+            EditOutcome::Clash => $this->problem(409, 'EditClash', 'This change and the reservation\'s were made without seeing each other. Both are kept; the front desk will decide.'),
+            EditOutcome::Ahead => $this->problem(400, 'InvalidRequest', 'basedOn counts changes on machine A that machine A never made.'),
+            EditOutcome::NotFound => $this->problem(404, 'NotFound', 'There is no confirmed reservation '.$id.'.'),
         };
+    }
+
+    private function isSpecialRequestEdit(mixed $edit): bool
+    {
+        if (! is_object($edit) || ! property_exists($edit, 'specialRequest') || ! isset($edit->basedOn) || ! is_object($edit->basedOn)) {
+            return false;
+        }
+
+        $text = $edit->specialRequest;
+
+        if ($text !== null && (! is_string($text) || $text === '' || mb_strlen($text) > self::LONGEST_REQUEST)) {
+            return false;
+        }
+
+        foreach ((array) $edit->basedOn as $count) {
+            if (! is_int($count) || $count < 0 || $count > self::LARGEST_COUNTER) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function problem(int $status, string $title, string $detail): JsonResponse

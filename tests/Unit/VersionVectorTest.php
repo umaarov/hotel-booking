@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use App\Modules\Reservations\Comparison;
+use App\Modules\Reservations\VersionVector;
+use PHPUnit\Framework\TestCase;
+
+class VersionVectorTest extends TestCase
+{
+    public function test_an_edit_that_saw_exactly_what_is_stored_is_the_same(): void
+    {
+        $this->assertSame(Comparison::Same, VersionVector::compare(['A' => 1], ['A' => 1]));
+        $this->assertSame(Comparison::Same, VersionVector::compare([], []));
+    }
+
+    public function test_an_edit_that_missed_a_stored_change_is_older(): void
+    {
+        $this->assertSame(Comparison::Older, VersionVector::compare([], ['A' => 1]));
+    }
+
+    public function test_an_edit_that_saw_everything_and_more_is_newer_and_moves_this_machine_on(): void
+    {
+        $this->assertSame(Comparison::Newer, VersionVector::compare(['A' => 1, 'B' => 1], ['A' => 1]));
+        $this->assertSame(['A' => 2, 'B' => 1], VersionVector::advance(['A' => 1, 'B' => 1], ['A' => 1]));
+    }
+
+    public function test_two_edits_that_never_saw_each_other_clash(): void
+    {
+        $this->assertSame(Comparison::Clash, VersionVector::compare(['B' => 1], ['A' => 1]));
+    }
+}

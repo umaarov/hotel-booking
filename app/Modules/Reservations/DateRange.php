@@ -23,6 +23,11 @@ final readonly class DateRange
         return $this->checkOut > $this->checkIn;
     }
 
+    public function nights(): int
+    {
+        return (int) $this->checkIn->diff($this->checkOut)->days;
+    }
+
     public function overlaps(DateRange $other): bool
     {
         return $this->checkIn < $other->checkOut && $other->checkIn < $this->checkOut;

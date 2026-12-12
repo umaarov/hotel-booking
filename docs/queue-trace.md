@@ -1,5 +1,7 @@
 # The confirmation email and the queue
 
+These runs were made with the Redis queue. It was later replaced by an outbox (`outbox-trace.md`).
+
 `HOTEL_EMAIL_SECONDS` makes the simulated sender as slow as a mail server. `php tools/burst.php` sends 30 bookings, one after another: R7 and R8, one night each, 1 to 15 December. All 30 are allowed by the booking rule. Empty those nights before each run.
 
 ## Before: the email is sent inside the request
@@ -58,3 +60,24 @@ Right after the burst:
 Once the worker has caught up, `accepted = completed + queued`. While an email is being sent it is in neither, so the two sides can differ by one for each worker.
 
 `rejected` above zero in normal running means guests are not getting their emails: the worker is too slow or there are too few of them. In this design they are not sent later.
+
+## Stopping the worker
+
+A mail server that takes 3 s, five bookings, and `docker compose stop worker` one second later.
+
+| | Without signal handling | With signal handling |
+| --- | --- | --- |
+| Time to stop | 10.2 s: Docker waits, then kills | 2.0 s |
+| Exit code | 137 (killed) | 0 |
+| Right after the stop | completed 3, queued 1 | completed 1, queued 4 |
+| After the worker starts again | completed 4 of 5 | completed 5 of 5 |
+
+The worker traps `SIGTERM` and `SIGINT`, finishes the email in its hand and leaves the rest in Redis. It does not need to empty the queue first, because the queue does not live in the worker. This needs the `pcntl` extension in the image.
+
+## What this design still loses
+
+- A worker that is killed, or a machine that loses power, loses the email being sent.
+- An app that dies between the commit and putting the job in the queue loses it too.
+- A full queue refuses emails. They are counted and never sent.
+
+All three need the same fix: record that an email is owed in the booking's own transaction. See `outbox-trace.md`.

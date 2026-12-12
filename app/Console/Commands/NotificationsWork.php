@@ -4,39 +4,33 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Modules\Notifications\NotificationWorker;
-use Illuminate\Console\Command;
+use App\Modules\Notifications\Broker;
+use App\Modules\Notifications\EmailService;
 use Throwable;
 
-final class NotificationsWork extends Command
+final class NotificationsWork extends PollingCommand
 {
-    protected $signature = 'notifications:work {--until-empty : Stop when nothing is waiting}';
+    protected $signature = 'notifications:work';
 
-    protected $description = 'Send the queued confirmation emails';
+    protected $description = 'Send the confirmation emails that the broker holds';
 
-    public function handle(NotificationWorker $worker): int
+    public function handle(EmailService $emails, Broker $broker): int
     {
-        while (true) {
+        $ready = false;
+
+        return $this->poll('Email service', $broker, function () use ($emails, $broker, &$ready): bool {
+            if (! $ready) {
+                $broker->prepare();
+                $ready = true;
+            }
+
             try {
-                $sent = $worker->sendNext();
+                return $emails->handleWaiting($this->line(...)) > 0;
             } catch (Throwable $failure) {
-                report($failure);
-                sleep(1);
+                $ready = false;
 
-                continue;
+                throw $failure;
             }
-
-            if ($sent !== null) {
-                $this->line("Sent the confirmation for {$sent->reservationId}");
-
-                continue;
-            }
-
-            if ($this->option('until-empty')) {
-                return self::SUCCESS;
-            }
-
-            usleep(50_000);
-        }
+        });
     }
 }

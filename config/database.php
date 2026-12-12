@@ -99,6 +99,34 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        'replica' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_REPLICA_HOST', '127.0.0.1'),
+            'port' => env('DB_REPLICA_PORT', '5433'),
+            'database' => env('DB_DATABASE', 'laravel'),
+            'username' => env('DB_USERNAME', 'root'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_TIMEOUT => 2],
+        ],
+
+        'payments' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_PAYMENTS_HOST', '127.0.0.1'),
+            'port' => env('DB_PAYMENTS_PORT', '5434'),
+            'database' => env('DB_PAYMENTS_DATABASE', 'payments'),
+            'username' => env('DB_USERNAME', 'root'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_TIMEOUT => 2],
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),
@@ -164,6 +192,14 @@ return [
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
             'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
+        ],
+
+        'broker' => [
+            'host' => env('BROKER_HOST', '127.0.0.1'),
+            'port' => env('BROKER_PORT', '6380'),
+            'database' => 0,
+            'timeout' => 2,
+            'read_write_timeout' => 2,
         ],
 
         'cache' => [

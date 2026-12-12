@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Hotel booking API
-  version: 1.2.0
-  description: Search for free rooms, book a room and cancel a reservation.
+  version: 1.6.0
+  description: Search for free rooms, book a room, read and cancel a reservation, and change its special request.
 servers:
   - url: http://localhost:5080
 paths:
@@ -10,7 +10,7 @@ paths:
     get:
       operationId: getStats
       summary: What the searches cost and what happened to the emails
-      description: Four counters for measuring the search and four for the confirmation queue. They are kept in Redis, so they count from the last time Redis was started or emptied. databaseQueries counts every question to the reservation store.
+      description: Four counters for measuring the search, kept in Redis, so they count from the last time Redis was started or emptied. The four notification counters are deprecated and stay 0, because the outbox replaced the queue. databaseQueries counts every question to the reservation store.
       responses:
         "200":
           description: The eight counters.
@@ -63,6 +63,13 @@ paths:
     post:
       operationId: reserve
       summary: Book a room for a stay
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Made by the client once for each booking and sent unchanged on every attempt. A repeat with the same key and body answers the first 201 again and books nothing. A refused booking does not keep its key. Keys are kept for at least 24 hours. Without the header every request is a new booking.
+          schema: { type: string }
+          example: k-7f3a
       requestBody:
         required: true
         content:
@@ -79,10 +86,39 @@ paths:
         "400":
           $ref: "#/components/responses/Problem"
           description: InvalidRequest when the body is not JSON, is not sent as application/json, or a field is missing, empty or not text. InvalidDates when a date is not written like 2026-11-12 or checkOut is not after checkIn. UnknownRoom when the hotel has no such room.
+        "402":
+          $ref: "#/components/responses/Problem"
+          description: DepositDeclined when the card company declines the deposit, 120 EUR for each night. Nothing is taken. The reservation that held the room is left Cancelled.
         "409":
           $ref: "#/components/responses/Problem"
-          description: Unavailable when the room is already booked for at least one night of the stay.
+          description: Unavailable when the room is booked or out of service for a night of the stay, and nothing is taken. RoomWithdrawn when the room went out of service while the deposit was being taken; the deposit is refunded. BookingInProgress, with Retry-After, when a repeat with the same key arrives while that booking is still being made.
+        "422":
+          $ref: "#/components/responses/Problem"
+          description: IdempotencyKeyReused when the Idempotency-Key was already used for a different request.
+        "503":
+          $ref: "#/components/responses/Problem"
+          description: DepositUnconfirmed when the card company did not answer. Nothing is booked, and a deposit it may have taken will be refunded. The same request can be sent again.
   /reservations/{id}:
+    get:
+      operationId: getReservation
+      summary: One reservation
+      description: Answered by the replica, which may be a moment behind. For 5 seconds after the same client booked or cancelled (the hotel-wrote-at cookie) the primary answers. The Hotel-Read-From header says which one did.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          example: R101
+      responses:
+        "200":
+          description: The reservation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReservationDetails" }
+              example: { id: R101, room: R7, checkIn: "2026-11-12", checkOut: "2026-11-14", status: Confirmed }
+        "404":
+          $ref: "#/components/responses/Problem"
+          description: NotFound when the database that answered has no reservation with this id.
     delete:
       operationId: cancel
       summary: Cancel a confirmed reservation
@@ -98,8 +134,69 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
           description: NotFound when no confirmed reservation has this id.
+  /reservations/{id}/special-request:
+    put:
+      operationId: updateSpecialRequest
+      summary: Replace the guest's special request
+      description: Send the whole new request, or null to clear it, with basedOn, the version you read. This server counts its changes as machine A and the front desk's offline tablet counts as B.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          example: R101
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpecialRequestEdit" }
+            example: { specialRequest: late checkout, basedOn: {} }
+      responses:
+        "200":
+          description: Stored, with its new version. Also the answer to the same change sent again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpecialRequest" }
+              example: { id: R101, specialRequest: late checkout, version: { A: 1 } }
+        "400":
+          $ref: "#/components/responses/Problem"
+          description: InvalidRequest when the body is not specialRequest (1 to 200 characters or null) and basedOn (machine names with whole numbers), or basedOn counts changes on machine A that were never made.
+        "404":
+          $ref: "#/components/responses/Problem"
+          description: NotFound when there is no confirmed reservation with this id.
+        "409":
+          $ref: "#/components/responses/Problem"
+          description: VersionStale when basedOn is older than the stored version. EditClash when the two changes never saw each other; both are kept for the front desk.
 components:
   schemas:
+    SpecialRequestVersion:
+      type: object
+      description: One counter for each machine that has changed the special request.
+      additionalProperties: { type: integer, minimum: 0 }
+    SpecialRequestEdit:
+      type: object
+      required: [specialRequest, basedOn]
+      properties:
+        specialRequest: { type: [string, "null"], minLength: 1, maxLength: 200 }
+        basedOn: { $ref: "#/components/schemas/SpecialRequestVersion" }
+    SpecialRequest:
+      type: object
+      required: [id, specialRequest, version]
+      properties:
+        id: { type: string, example: R101 }
+        specialRequest: { type: [string, "null"] }
+        version: { $ref: "#/components/schemas/SpecialRequestVersion" }
+    ReservationDetails:
+      type: object
+      required: [id, room, checkIn, checkOut, status, specialRequest, version]
+      properties:
+        id: { type: string, example: R101 }
+        room: { type: string, example: R7 }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        status: { type: string, enum: [Confirmed, Cancelled] }
+        specialRequest: { type: [string, "null"], minLength: 1, maxLength: 200 }
+        version: { $ref: "#/components/schemas/SpecialRequestVersion" }
     Stats:
       type: object
       required: [searches, databaseQueries, cacheHits, cacheMisses, notificationsAccepted, notificationsRejected, notificationsCompleted, notificationsQueued]
@@ -153,7 +250,7 @@ components:
       properties:
         title:
           type: string
-          enum: [Unavailable, InvalidDates, UnknownRoom, InvalidRequest, NotFound]
+          enum: [Unavailable, InvalidDates, UnknownRoom, InvalidRequest, NotFound, IdempotencyKeyReused, DepositDeclined, NotBooked, BookingInProgress, RoomWithdrawn, DepositUnconfirmed, VersionStale, EditClash]
           description: The name of the error. Clients compare this value. The detail text is for people and may change.
         status: { type: integer }
         detail: { type: string }

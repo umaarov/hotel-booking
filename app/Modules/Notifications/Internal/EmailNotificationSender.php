@@ -20,10 +20,16 @@ final class EmailNotificationSender implements NotificationSender
 
     public function sendConfirmation(Confirmation $confirmation): void
     {
-        if ($this->sendSeconds > 0) {
-            usleep((int) ($this->sendSeconds * 1_000_000));
-        }
-
+        $this->takeAsLongAsAMailServer();
         $this->sent++;
+    }
+
+    private function takeAsLongAsAMailServer(): void
+    {
+        $done = microtime(true) + $this->sendSeconds;
+
+        while (($left = $done - microtime(true)) > 0) {
+            usleep((int) ($left * 1_000_000));
+        }
     }
 }

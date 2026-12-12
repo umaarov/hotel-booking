@@ -37,7 +37,9 @@ final class PostgresReservationStore implements ReservationStore
 
     public function hasOverlap(Room $room, DateRange $stay): bool
     {
-        return $this->confirmedOverlapping($room, $stay)->exists();
+        return $this->overlapping($room, $stay)
+            ->whereIn('status', [ReservationStatus::Pending->value, ReservationStatus::Confirmed->value])
+            ->exists();
     }
 
     public function save(Reservation $reservation): void
@@ -77,16 +79,7 @@ final class PostgresReservationStore implements ReservationStore
             return null;
         }
 
-        $reservation = new Reservation(
-            $row->id,
-            new Guest($row->guest_name, $row->guest_email),
-            $this->roomNumbered($row->room),
-            DateRange::between($row->check_in, $row->check_out),
-        );
-
-        if ($row->status === ReservationStatus::Cancelled->value) {
-            $reservation->cancel();
-        }
+        $reservation = $this->toReservation($row);
 
         $this->loaded[$id] = ['reservation' => $reservation, 'storedStatus' => $reservation->status()];
 
@@ -95,7 +88,33 @@ final class PostgresReservationStore implements ReservationStore
 
     public function countConfirmed(Room $room, DateRange $stay): int
     {
-        return $this->confirmedOverlapping($room, $stay)->count();
+        return $this->overlapping($room, $stay)->where('status', ReservationStatus::Confirmed->value)->count();
+    }
+
+    public function lockForEdit(string $id): ?Reservation
+    {
+        $row = $this->reservations()->where('id', $id)->lockForUpdate()->first();
+
+        return $row === null ? null : $this->toReservation($row);
+    }
+
+    public function writeSpecialRequest(string $id, ?string $specialRequest, array $version): void
+    {
+        $this->reservations()->where('id', $id)->update([
+            'special_request' => $specialRequest,
+            'version' => json_encode((object) $version),
+        ]);
+    }
+
+    public function keepClash(Reservation $kept, ?string $otherRequest, array $otherVersion): void
+    {
+        $this->db->table('clashes')->insertOrIgnore([
+            'reservation_id' => $kept->id,
+            'kept_request' => $kept->specialRequest,
+            'kept_version' => json_encode((object) $kept->version),
+            'other_request' => $otherRequest,
+            'other_version' => json_encode((object) $otherVersion),
+        ]);
     }
 
     public function saveChanges(): void
@@ -120,13 +139,25 @@ final class PostgresReservationStore implements ReservationStore
         return $this->db->table('reservations');
     }
 
-    private function confirmedOverlapping(Room $room, DateRange $stay): Builder
+    private function overlapping(Room $room, DateRange $stay): Builder
     {
         return $this->reservations()
             ->where('room', $room->number)
-            ->where('status', ReservationStatus::Confirmed->value)
             ->where('check_in', '<', $stay->checkOut->format('Y-m-d'))
             ->where('check_out', '>', $stay->checkIn->format('Y-m-d'));
+    }
+
+    private function toReservation(object $row): Reservation
+    {
+        return new Reservation(
+            $row->id,
+            new Guest($row->guest_name, $row->guest_email),
+            $this->roomNumbered($row->room),
+            DateRange::between($row->check_in, $row->check_out),
+            ReservationStatus::from($row->status),
+            $row->special_request,
+            json_decode($row->version, true),
+        );
     }
 
     private function roomNumbered(string $number): Room

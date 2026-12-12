@@ -5,14 +5,21 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Modules\Notifications\Internal\EmailNotificationSender;
-use App\Modules\Reservations\BookingResult;
+use App\Modules\Payments\Internal\InMemoryCardCompany;
+use App\Modules\Reservations\BookingSaga;
 use App\Modules\Reservations\BookingService;
 use App\Modules\Reservations\DateRange;
 use App\Modules\Reservations\Guest;
+use App\Modules\Reservations\HotelWork;
+use App\Modules\Reservations\Internal\InMemoryIdempotencyStore;
 use App\Modules\Reservations\Internal\InMemoryReservationStore;
+use App\Modules\Reservations\Internal\InMemorySagaLog;
+use App\Modules\Reservations\SagaAnswer;
+use App\Modules\Rooms\Internal\InMemoryFrontDesk;
 use App\Modules\Rooms\Internal\InMemoryRoomCatalog;
 use App\Modules\Rooms\Room;
 use App\Modules\Rooms\RoomCatalog;
+use Closure;
 use Fiber;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -52,13 +59,14 @@ class HotelDemo extends Command
     {
         $store = new InMemoryReservationStore;
         $email = new EmailNotificationSender;
-        $service = new BookingService($this->catalog->all(), $store, $email);
+        $service = new BookingService($this->catalog->all(), $store, new InMemoryFrontDesk, $email);
+        $saga = $this->sagaFor($service);
 
         $this->line('Free rooms 12-14 Nov: '.$this->names($service->findFreeRooms($this->nov(12, 14))));
-        $this->line('Maya books R7 12-14 Nov: '.$service->reserve($this->maya, $this->r7, $this->nov(12, 14)));
-        $this->line('Omar books R7 13-15 Nov: '.$service->reserve($this->omar, $this->r7, $this->nov(13, 15)));
-        $this->line('Nora books R7 14-16 Nov: '.$service->reserve($this->nora, $this->r7, $this->nov(14, 16)));
-        $this->line('Omar books R8 15-15 Nov: '.$service->reserve($this->omar, $this->r8, $this->nov(15, 15)));
+        $this->line('Maya books R7 12-14 Nov: '.$saga->book($this->maya, $this->r7, $this->nov(12, 14)));
+        $this->line('Omar books R7 13-15 Nov: '.$saga->book($this->omar, $this->r7, $this->nov(13, 15)));
+        $this->line('Nora books R7 14-16 Nov: '.$saga->book($this->nora, $this->r7, $this->nov(14, 16)));
+        $this->line('Omar books R8 15-15 Nov: '.$saga->book($this->omar, $this->r8, $this->nov(15, 15)));
         $this->line('Free rooms 12-14 Nov: '.$this->names($service->findFreeRooms($this->nov(12, 14))));
         $this->line('Maya cancels R101: '.($service->cancel('R101') ? 'True' : 'False'));
         $this->line('Free rooms 12-14 Nov: '.$this->names($service->findFreeRooms($this->nov(12, 14))));
@@ -68,18 +76,19 @@ class HotelDemo extends Command
     private function runRace(): void
     {
         $store = new InMemoryReservationStore;
-        $service = new BookingService(
+        $saga = $this->sagaFor(new BookingService(
             $this->catalog->all(),
             $store,
+            new InMemoryFrontDesk,
             new EmailNotificationSender,
             fn () => Fiber::suspend(),
-        );
+        ));
         $stay = $this->nov(12, 14);
 
         $this->line('Maya and Omar both book R7 for 12-14 Nov at the same moment...');
 
-        $mayaRequest = new Fiber(fn (): BookingResult => $service->reserve($this->maya, $this->r7, $stay));
-        $omarRequest = new Fiber(fn (): BookingResult => $service->reserve($this->omar, $this->r7, $stay));
+        $mayaRequest = new Fiber(fn (): SagaAnswer => $saga->book($this->maya, $this->r7, $stay));
+        $omarRequest = new Fiber(fn (): SagaAnswer => $saga->book($this->omar, $this->r7, $stay));
 
         $mayaRequest->start();
         $omarRequest->start();
@@ -94,6 +103,13 @@ class HotelDemo extends Command
         $this->line($confirmed > 1
             ? 'Double booking! Both requests checked before either one saved.'
             : 'Only one guest has R7.');
+    }
+
+    private function sagaFor(BookingService $service): BookingSaga
+    {
+        $work = new HotelWork($service, new InMemoryIdempotencyStore, new InMemorySagaLog);
+
+        return new BookingSaga(fn (Closure $step): mixed => $step($work), new InMemoryCardCompany);
     }
 
     private function nov(int $checkIn, int $checkOut): DateRange

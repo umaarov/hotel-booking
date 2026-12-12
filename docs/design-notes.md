@@ -265,7 +265,7 @@ With one process the tool reports that all is correct, although nothing protects
 
 ## The web server
 
-The app now runs in FrankenPHP (`docker compose up -d`, port 5080). The reasons are in `adr-004-web-server.md`. In the container it reaches PostgreSQL as `db` and Redis as `cache`; these settings in `docker-compose.yml` override `.env`.
+The app now runs in FrankenPHP (`docker compose up -d`, port 5080). The reasons are in `adr-010-web-server.md`. In the container it reaches PostgreSQL as `db` and Redis as `cache`; these settings in `docker-compose.yml` override `.env`.
 
 With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and the table holds two confirmed rows. The seven requests of `api-check.md` were run again against FrankenPHP and gave the same answers.
 
@@ -305,3 +305,80 @@ The sender can be made slow with `HOTEL_EMAIL_SECONDS` (`config/hotel.php`). The
 - **Refused, not waiting.** A full queue never makes a booking wait, and never fails it.
 - **More workers** means more containers: `docker compose up -d --scale worker=3`.
 - **Tests use the list version of the queue.** The Lua script is checked on the running app with `tools/burst.php`.
+
+## Six ways to run the background work
+
+The work: send one email after a booking. Nobody waits for it, it has one stage, it needs a limit, and it shares no state with anything.
+
+- **Bounded queue and worker (kept).** One stage, a limit, and work that outlives the request.
+- **Actor, one per room: rejected.** It would put bookings for a room in a line, and so move the booking rule out of the database.
+- **Reactive pipeline: rejected.** Its strength is many stages that slow each other down. There is one stage.
+- **Fork–join: rejected.** It splits work and waits for all the parts. Nobody waits for this email, and it is not part of the booking.
+- **Structured concurrency: rejected.** It keeps work inside the request that started it. This email must outlive the request. Laravel's `defer()` is the same kind of thing: it runs after the response, but still inside the request's process.
+- **Software transactional memory: rejected.** It combines changes to shared memory. PHP requests share no memory, and there is nothing to combine.
+
+The kept shape still cannot promise delivery: a worker that is killed loses the email in its hand.
+
+# P11 design notes
+
+## The problem
+
+A client that gets no answer cannot know whether the booking was made. It sends the request again, and the guest sees 409 for a room that is in fact booked in their name. The test `the same key twice makes one booking` was written first and failed for exactly this reason: the second request answered 409.
+
+## The key
+
+The client makes one `Idempotency-Key` for each booking and sends it on every attempt. The server stores the key, a fingerprint of the request (MD5 of the five fields) and the reservation id in `idempotency_keys`, in the same transaction as the booking.
+
+- The same key and the same request answer the first 201 again, byte for byte.
+- The same key with a different request answers 422.
+- A refused booking removes its key, so the client may try again.
+- No header: every request is a new booking, as before.
+
+Eight requests with one key, sent at the same moment to the running app, all answered 201 R102 and made one reservation. The second claim waits on the primary key until the first transaction ends.
+
+The lesson claims the key with a plain insert and catches the unique violation inside a savepoint. Here the insert says `ON CONFLICT DO NOTHING`, which waits the same way and raises nothing.
+
+## Retrying
+
+`App\Support\Backoff` retries only a `TemporaryFailure`: a timeout, a lost connection, a 503. A 400 or 422 would fail again. The ceiling starts at 100 ms and doubles to 3200 ms, the wait is a random time up to the ceiling, and it gives up when the next wait would pass the deadline.
+
+# P12 design notes
+
+A `replica` service copies the database. `GET /reservations/{id}` is new. Which database answers is in `adr-006-read-replica.md`, and the measurements are in `replica-lag.md`.
+
+Laravel can split reads and writes by itself (`read` and `write` in the database config, with `sticky`). `sticky` only remembers a write within one request. Under FrankenPHP the next request starts fresh, so the app keeps the note in a cookie and picks the connection itself.
+
+A request that writes never touches the replica. The `replica` connection has a 2 second connect timeout, and any database error on it is reported and the read is asked again on the primary.
+
+# P12b design notes
+
+A booking takes a deposit through the Payments contract, and the two databases commit together. See `two-databases.md`, `two-phase-cost.md` and `adr-007-two-phase-commit.md`.
+
+## Two-phase commit in PHP
+
+Java has XA and a transaction manager for this. PHP has nothing of the kind, so the coordinator was written by hand (`App\Http\TwoPhaseCommit`, replaced by the saga in P12c) with the SQL commands of PostgreSQL. Laravel does not know about `PREPARE TRANSACTION`: after it the connection is no longer in a transaction, and `rollBack()` is called only to reset Laravel's own counter.
+
+`DB::afterCommit` cannot be used here, so the confirmation is collected during the booking and queued after both commits.
+
+## Stopping in PHP
+
+The course languages keep the queue in the web process, so shutting down has to drain it. Here the queue is in Redis and the worker is its own process. A clean stop only has to finish the current email. PHP needs `pcntl` to receive the signal, and `usleep` returns early when a signal arrives, so the pretend mail server sleeps again until its time is over.
+
+# P12c design notes
+
+A booking is now a saga (`saga-trace.md`), the email leaves through an outbox (`outbox-trace.md`), and a special request carries a version vector (`clash-report.md`). The decisions are in `adr-008-sagas-and-one-database.md`.
+
+If the hotel could keep its own money, the deposit is the job that would move back inside one database.
+
+## How PHP differs
+
+- The course apps run the relay and the email service as threads inside the web app. PHP under FrankenPHP has no thread that lives between requests, so they are two more processes from the same image: `outbox:relay` and `notifications:work`.
+- "Before the app takes a request" is `php artisan saga:recover` in the container's start command, ahead of FrankenPHP.
+- A crash is imitated with `posix_kill`. The containers run with `init: true`, because the first process of a container ignores `SIGKILL` sent from inside.
+- Two-phase commit is gone from the app. `two-databases.md` and `tools/commit_cost.php` still show it, so the databases keep `max_prepared_transactions`.
+
+# P13 design notes
+
+The inventory, the owners and the two failures are in `service-boundaries.md`, the scores in `scorecard.md`, the decision in `adr-009-notifications-service.md`. No code changed for P13.
+
+Before the notification service can be released alone, the two teams have to agree on the fields of the note and on how a field is ever added or removed.

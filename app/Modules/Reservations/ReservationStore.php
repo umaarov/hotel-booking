@@ -19,4 +19,10 @@ interface ReservationStore
     public function find(string $id): ?Reservation;
 
     public function countConfirmed(Room $room, DateRange $stay): int;
+
+    public function lockForEdit(string $id): ?Reservation;
+
+    public function writeSpecialRequest(string $id, ?string $specialRequest, array $version): void;
+
+    public function keepClash(Reservation $kept, ?string $otherRequest, array $otherVersion): void;
 }

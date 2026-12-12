@@ -57,4 +57,25 @@ final class CountingReservationStore implements ReservationStore
 
         return $this->store->countConfirmed($room, $stay);
     }
+
+    public function lockForEdit(string $id): ?Reservation
+    {
+        $this->stats->countDatabaseQuery();
+
+        return $this->store->lockForEdit($id);
+    }
+
+    public function writeSpecialRequest(string $id, ?string $specialRequest, array $version): void
+    {
+        $this->stats->countDatabaseQuery();
+
+        $this->store->writeSpecialRequest($id, $specialRequest, $version);
+    }
+
+    public function keepClash(Reservation $kept, ?string $otherRequest, array $otherVersion): void
+    {
+        $this->stats->countDatabaseQuery();
+
+        $this->store->keepClash($kept, $otherRequest, $otherVersion);
+    }
 }

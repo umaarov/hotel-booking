@@ -82,13 +82,26 @@
 | Measure | At least 20% fewer watt-hours per 1,000 completed searches |
 | Checked in | P08, P24 |
 
+## S7 · Release independence: an email change does not restart bookings
+
+| Part | S7 |
+|---|---|
+| Source | The hotel's marketing team |
+| Stimulus | Changes the wording of the confirmation email |
+| Environment | Every week, while guests are booking |
+| Artifact | The Notifications module and the program that runs it |
+| Response | The new email is live the same day, and the booking API keeps answering |
+| Measure | 0 restarts of the booking API for an email change |
+| Checked in | P13 (scored), P14 (built) |
+
 ## Where the app stands today
 
 | Scenario | Today |
 |---|---|
-| S1 | Not measured. There is no web interface yet. |
-| S2 | Not met. `php artisan hotel:demo --race` ends with 2 Confirmed reservations. |
-| S3 | Partly met. A test shows one booking survives a failed message and the answer reports it. Failures are not counted anywhere yet. |
+| S1 | Cached searches took 5.9 ms on average, 8.0 ms at the 95th percentile (`cache-experiment.md`). There is no web interface yet. |
+| S2 | Met. PostgreSQL refuses two overlapping reservations (`interleaving.md`). |
+| S3 | Met for email: the note waits in the outbox while the broker is down. A booking still fails when the card company is down. |
 | S4 | Not met. There is no login, and anyone who knows an id can look it up. |
 | S5 | Met. SMS needed a new class and its test, and `BookingService` was not edited. |
 | S6 | Not measured. |
+| S7 | Not met. The email code ships with the booking code. |
