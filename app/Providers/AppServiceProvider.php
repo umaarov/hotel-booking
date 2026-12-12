@@ -41,7 +41,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             NotificationQueue::class,
-            fn (): NotificationQueue => new RedisNotificationQueue(Redis::connection()),
+            fn (): NotificationQueue => new RedisNotificationQueue(Redis::connection(), (int) config('hotel.queue_capacity')),
         );
 
         $this->app->bind(

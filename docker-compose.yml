@@ -5,6 +5,7 @@ x-app-environment: &app-environment
   REDIS_PORT: 6379
   HOTEL_SLOW_STEP: "${HOTEL_SLOW_STEP:-0}"
   HOTEL_EMAIL_SECONDS: "${HOTEL_EMAIL_SECONDS:-0}"
+  HOTEL_QUEUE_CAPACITY: "${HOTEL_QUEUE_CAPACITY:-10}"
 
 services:
   app:

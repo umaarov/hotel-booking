@@ -17,6 +17,7 @@ final class NotificationWorker
 
         if ($confirmation !== null) {
             $this->sender->sendConfirmation($confirmation);
+            $this->queue->complete();
         }
 
         return $confirmation;

@@ -297,3 +297,11 @@ The sender can be made slow with `HOTEL_EMAIL_SECONDS` (`config/hotel.php`). The
 - **A failure to queue** (Redis down) is reported and does not fail the booking. It can no longer set `notificationFailed`, because it happens after the service has answered.
 - **The worker runs the code it started with.** After changing code, run `docker compose restart worker`.
 - **Our own queue, not `queue:work`.** The course needs a hard limit and four counters, and Laravel's queue has no limit to set.
+
+## The limit and the counters
+
+- **One step in Redis.** "Is it full?" and "add it" run as one Lua script (a small program Redis runs without letting another command in between). As two commands, many requests at once could all see room and go over the limit.
+- **Counters live in Redis**, next to the list, because the app writes two of them and the worker writes one. `GET /stats` reads them through the `NotificationQueue` contract.
+- **Refused, not waiting.** A full queue never makes a booking wait, and never fails it.
+- **More workers** means more containers: `docker compose up -d --scale worker=3`.
+- **Tests use the list version of the queue.** The Lua script is checked on the running app with `tools/burst.php`.

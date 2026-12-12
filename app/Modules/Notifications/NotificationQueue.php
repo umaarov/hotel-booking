@@ -10,5 +10,7 @@ interface NotificationQueue
 
     public function take(): ?Confirmation;
 
-    public function size(): int;
+    public function complete(): void;
+
+    public function counts(): NotificationCounts;
 }

@@ -10,6 +10,8 @@ use App\Http\KeyValueStore;
 use App\Http\Stats;
 use App\Http\UnitOfWork;
 use App\Modules\Notifications\Internal\EmailNotificationSender;
+use App\Modules\Notifications\Internal\InMemoryNotificationQueue;
+use App\Modules\Notifications\NotificationQueue;
 use App\Modules\Reservations\BookingService;
 use App\Modules\Reservations\Internal\InMemoryReservationStore;
 use App\Modules\Rooms\Internal\InMemoryRoomCatalog;
@@ -53,6 +55,7 @@ class ApiTest extends TestCase
         $service = new BookingService($rooms, $store, new EmailNotificationSender);
 
         $this->app->instance(KeyValueStore::class, $keyValues);
+        $this->app->instance(NotificationQueue::class, new InMemoryNotificationQueue);
         $this->app->instance(RoomCatalog::class, new InMemoryRoomCatalog($rooms));
         $this->app->instance(UnitOfWork::class, new ClosureUnitOfWork(fn (Closure $work): mixed => $work($service)));
     }
@@ -141,7 +144,7 @@ class ApiTest extends TestCase
         $this->assertSame(self::BOTH_FREE, $first->getContent());
         $this->assertSame(self::BOTH_FREE, $second->getContent());
         $this->assertSame(
-            '{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1}',
+            '{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1,"notificationsAccepted":0,"notificationsRejected":0,"notificationsCompleted":0,"notificationsQueued":0}',
             $this->get('/stats')->getContent(),
         );
     }

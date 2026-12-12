@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Http\AvailabilityCache;
 use App\Http\Stats;
 use App\Http\UnitOfWork;
+use App\Modules\Notifications\NotificationQueue;
 use App\Modules\Reservations\BookingResult;
 use App\Modules\Reservations\BookingService;
 use App\Modules\Reservations\DateRange;
@@ -33,6 +34,7 @@ final class HotelController
         private readonly UnitOfWork $unitOfWork,
         private readonly Stats $stats,
         private readonly AvailabilityCache $cache,
+        private readonly NotificationQueue $notifications,
     ) {}
 
     public function contract(): Response
@@ -42,7 +44,15 @@ final class HotelController
 
     public function stats(): JsonResponse
     {
-        return response()->json($this->stats->counts());
+        $notifications = $this->notifications->counts();
+
+        return response()->json([
+            ...$this->stats->counts(),
+            'notificationsAccepted' => $notifications->accepted,
+            'notificationsRejected' => $notifications->rejected,
+            'notificationsCompleted' => $notifications->completed,
+            'notificationsQueued' => $notifications->queued,
+        ]);
     }
 
     public function findFreeRooms(Request $request): JsonResponse

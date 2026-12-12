@@ -36,3 +36,25 @@ The four bookings for R7 sent at once each took about 30 ms, instead of 1 to 4 s
 With the worker stopped, a booking still answered 201 in 66 ms. Its confirmation waited in Redis and was sent when the worker came back.
 
 The 29 waiting emails are the new problem. Nothing refused them, and nothing would refuse 30,000.
+
+## With a limit of 10 and counted refusals
+
+The queue now takes at most `HOTEL_QUEUE_CAPACITY` confirmations (10 by default). When it is full, a confirmation is refused and counted. The booking still answers 201.
+
+Right after the burst:
+
+```text
+{"notificationsAccepted":11,"notificationsRejected":19,"notificationsCompleted":0,"notificationsQueued":10}
+```
+
+13 seconds later:
+
+```text
+{"notificationsAccepted":11,"notificationsRejected":19,"notificationsCompleted":11,"notificationsQueued":0}
+```
+
+11 and not 10, because the worker takes the first one while the burst is still arriving. All 30 bookings were accepted, slowest 39 ms. Thirty bookings sent at the same moment gave the same 11 and 19.
+
+Once the worker has caught up, `accepted = completed + queued`. While an email is being sent it is in neither, so the two sides can differ by one for each worker.
+
+`rejected` above zero in normal running means guests are not getting their emails: the worker is too slow or there are too few of them. In this design they are not sent later.
