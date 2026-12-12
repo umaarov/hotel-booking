@@ -21,3 +21,18 @@ night 5 -> 201 after 4.108315 s
 ```
 
 Each guest waits for the emails of everybody in front. A booking that rolled back after this point would also have sent a confirmation for a room that does not exist.
+
+## With a queue and no limit
+
+The request now puts the confirmation on a list in Redis, after the booking has committed. A second container (`worker`, running `php artisan notifications:work`) takes one at a time and sends it. The email still takes 1 s.
+
+| | Slowest booking | Total for 30 | Waiting right after |
+|---|---|---|---|
+| Email inside the request | 1057 ms | 31.3 s | nothing waits |
+| Queue | 36 ms | 0.5 s | 29 |
+
+The four bookings for R7 sent at once each took about 30 ms, instead of 1 to 4 s. The worker then sent all 34 confirmations.
+
+With the worker stopped, a booking still answered 201 in 66 ms. Its confirmation waited in Redis and was sent when the worker came back.
+
+The 29 waiting emails are the new problem. Nothing refused them, and nothing would refuse 30,000.

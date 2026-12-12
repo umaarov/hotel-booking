@@ -288,3 +288,12 @@ With `HOTEL_SLOW_STEP=1`, one instance double-books: both calls answer 201 and t
 ## What the email costs
 
 The sender can be made slow with `HOTEL_EMAIL_SECONDS` (`config/hotel.php`). The numbers are in `queue-trace.md`. The email is sent inside the database transaction, so it must not only leave the request: it must also wait until the booking has committed.
+
+## Out of the request
+
+- **Two processes instead of a thread.** The course starts a worker thread inside the app. A PHP request ends when it has answered, so the worker is its own process: `php artisan notifications:work`, in the `worker` service.
+- **The queue is a Redis list**, because the two processes share no memory. It survives a restart of the app or the worker. It does not survive losing the Redis container.
+- **After the commit.** `QueuedNotificationSender` puts the job on the list only when the transaction has committed (`DB::afterCommit`). A booking that rolls back sends nothing, and the room lock is not held for the email.
+- **A failure to queue** (Redis down) is reported and does not fail the booking. It can no longer set `notificationFailed`, because it happens after the service has answered.
+- **The worker runs the code it started with.** After changing code, run `docker compose restart worker`.
+- **Our own queue, not `queue:work`.** The course needs a hard limit and four counters, and Laravel's queue has no limit to set.

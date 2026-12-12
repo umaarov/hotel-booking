@@ -1,20 +1,36 @@
+x-app-environment: &app-environment
+  DB_HOST: db
+  DB_PORT: 5432
+  REDIS_HOST: cache
+  REDIS_PORT: 6379
+  HOTEL_SLOW_STEP: "${HOTEL_SLOW_STEP:-0}"
+  HOTEL_EMAIL_SECONDS: "${HOTEL_EMAIL_SECONDS:-0}"
+
 services:
   app:
     build: ./docker
+    image: hotel-booking-app
     environment:
+      <<: *app-environment
       SERVER_NAME: ":5080"
-      DB_HOST: db
-      DB_PORT: 5432
-      REDIS_HOST: cache
-      REDIS_PORT: 6379
-      HOTEL_SLOW_STEP: "${HOTEL_SLOW_STEP:-0}"
-      HOTEL_EMAIL_SECONDS: "${HOTEL_EMAIL_SECONDS:-0}"
     ports:
       - "${APP_PORT:-5080}:5080"
     volumes:
       - .:/app
     depends_on:
       - db
+      - cache
+
+  worker:
+    image: hotel-booking-app
+    pull_policy: never
+    command: ["php", "artisan", "notifications:work"]
+    environment: *app-environment
+    healthcheck:
+      disable: true
+    volumes:
+      - .:/app
+    depends_on:
       - cache
 
   db:
