@@ -1,11 +1,23 @@
 openapi: 3.1.0
 info:
   title: Hotel booking API
-  version: 1.0.0
+  version: 1.1.0
   description: Search for free rooms, book a room and cancel a reservation.
 servers:
   - url: http://localhost:5080
 paths:
+  /stats:
+    get:
+      operationId: getStats
+      summary: What the searches cost
+      description: Four counters for measuring the search. They are kept in Redis, so they count from the last time Redis was started or emptied. databaseQueries counts every question to the reservation store.
+      responses:
+        "200":
+          description: The four counters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+              example: { searches: 1000, databaseQueries: 2000, cacheHits: 0, cacheMisses: 0 }
   /rooms/availability:
     get:
       operationId: findFreeRooms
@@ -88,6 +100,14 @@ paths:
           description: NotFound when no confirmed reservation has this id.
 components:
   schemas:
+    Stats:
+      type: object
+      required: [searches, databaseQueries, cacheHits, cacheMisses]
+      properties:
+        searches: { type: integer, minimum: 0, description: Searches that passed the checks. }
+        databaseQueries: { type: integer, minimum: 0, description: Questions to the reservation store. }
+        cacheHits: { type: integer, minimum: 0, description: Searches answered from a copy in Redis. }
+        cacheMisses: { type: integer, minimum: 0, description: Searches that found no copy and asked PostgreSQL. }
     Room:
       type: object
       required: [number, type]

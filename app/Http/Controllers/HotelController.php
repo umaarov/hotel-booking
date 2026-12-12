@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Stats;
 use App\Http\UnitOfWork;
 use App\Modules\Reservations\BookingResult;
 use App\Modules\Reservations\BookingService;
@@ -29,11 +30,17 @@ final class HotelController
     public function __construct(
         private readonly RoomCatalog $catalog,
         private readonly UnitOfWork $unitOfWork,
+        private readonly Stats $stats,
     ) {}
 
     public function contract(): Response
     {
         return response(file_get_contents(base_path('docs/openapi.yaml')), 200, ['Content-Type' => 'application/yaml']);
+    }
+
+    public function stats(): JsonResponse
+    {
+        return response()->json($this->stats->counts());
     }
 
     public function findFreeRooms(Request $request): JsonResponse
@@ -61,6 +68,8 @@ final class HotelController
 
         $after = $request->query('after', '');
         $after = is_string($after) ? $after : '';
+
+        $this->stats->countSearch();
 
         return $this->unitOfWork->run(function (BookingService $service) use ($stay, $checkIn, $checkOut, $limit, $after): JsonResponse {
             $rest = array_values(array_filter(

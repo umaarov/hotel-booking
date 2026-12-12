@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Http\ClosureUnitOfWork;
+use App\Http\CountingReservationStore;
+use App\Http\KeyValueStore;
+use App\Http\Stats;
 use App\Http\UnitOfWork;
 use App\Modules\Notifications\Internal\EmailNotificationSender;
 use App\Modules\Reservations\BookingService;
@@ -13,6 +16,7 @@ use App\Modules\Rooms\Internal\InMemoryRoomCatalog;
 use App\Modules\Rooms\Room;
 use App\Modules\Rooms\RoomCatalog;
 use Closure;
+use Tests\Fakes\ArrayKeyValueStore;
 use Tests\TestCase;
 
 class ApiTest extends TestCase
@@ -40,8 +44,11 @@ class ApiTest extends TestCase
         parent::setUp();
 
         $rooms = [new Room('R7', 'Standard'), new Room('R8', 'Deluxe')];
-        $service = new BookingService($rooms, new InMemoryReservationStore, new EmailNotificationSender);
+        $keyValues = new ArrayKeyValueStore;
+        $store = new CountingReservationStore(new InMemoryReservationStore, new Stats($keyValues));
+        $service = new BookingService($rooms, $store, new EmailNotificationSender);
 
+        $this->app->instance(KeyValueStore::class, $keyValues);
         $this->app->instance(RoomCatalog::class, new InMemoryRoomCatalog($rooms));
         $this->app->instance(UnitOfWork::class, new ClosureUnitOfWork(fn (Closure $work): mixed => $work($service)));
     }

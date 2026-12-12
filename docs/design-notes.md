@@ -200,3 +200,13 @@ Four more tests are ours. The lesson checks these by hand with curl on the list 
 - Tests: 30 passed, 74 assertions (`php artisan test`). They need no database.
 - The seven requests answered as expected against PostgreSQL.
 - Restart check: after stopping and starting the app, Maya's booking `R102` was still there.
+
+# P08 design notes
+
+## Counting what a search costs
+
+- **Counters live in Redis.** The course keeps the four counters in the app's memory. PHP starts anew for each request, so they would always be zero. They are kept under `stats:` keys and count from the last time Redis was started or emptied, not from the last start of the app.
+- **Counting store.** `CountingReservationStore` wraps the PostgreSQL store, adds one for each question and passes the call on. `BookingService` was not edited.
+- **A small contract.** `Stats` uses the `KeyValueStore` interface. The app gives it Redis, and the tests give it an array, so the tests need no Redis.
+- **Redis client.** `predis/predis` is written in PHP and is installed by Composer. The other choice, the `phpredis` extension, has to be installed on every machine. `REDIS_PREFIX` is empty, so keys in `redis-cli` have exactly the names the code uses.
+- **The measurement tool.** `tools/measure.php` reuses one curl handle, but PHP's built-in server closes the connection after each answer, so every search opens a new one.
